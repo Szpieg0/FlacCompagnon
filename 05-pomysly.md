@@ -1,0 +1,23 @@
+# Pomysły na usprawnienia
+
+Lista robocza. Przed większymi zmianami w interfejsie trzeba poczekać na dwa zapowiedziane wydania i zapytać autora (zob. [04-workflow.md](04-workflow.md)).
+
+**Legenda:** 🟢 proste, 🟡 średnie, 🔴 duże lub wymaga decyzji autora.
+
+| # | Pomysł | Skąd | Trudność | Uwagi |
+| --- | --- | --- | --- | --- |
+| 1 | Spektrogram na żądanie w oknie aplikacji | Issue #3 | — | **Autor robi to sam** w następnym wydaniu. Nie ruszamy |
+| 2 | Raporty analizy w aplikacji | Odpowiedź autora | — | **Autor robi to sam**. Nie ruszamy |
+| 3 | Uaktualnić sekcję „Supported formats” w README | Porównanie z kodem | 🟢 | README mówi, że APE nie jest obsługiwany, a DSD wymaga ffmpeg. Kod (`core/src/scan.rs:14-15`) obsługuje APE, WavPack, Musepack i SACD ISO, a wcześniejsze akapity README mówią o natywnym dekodowaniu |
+| 4 | Szacowany bitrate źródła („to było ~192 kbps”) | Porównanie z FtF | 🔴 | Najbardziej widoczna funkcja FtF. Wymaga nowej metody i walidacji na korpusie. Temat dla autora |
+| 5 | Sprawdzanie plików stratnych pod kątem zawyżonego bitrate'u | Porównanie z FtF | 🔴 | Poza obecnym zakresem aplikacji (bezstratność). Najpierw zapytać, czy autor tego chce |
+| 6 | Wykrywanie transkodowania z Vorbis/Opus | Porównanie z FtF | 🔴 | Obecnie tylko AAC i MP3. Wymaga pracy badawczej i danych testowych |
+| 7 | Pamięć podręczna wyników między sesjami | Porównanie z FtF | 🟡 | Teraz trzeba ręcznie wczytać zapisany JSON. Kod ma już pojęcie „provenance” do ponownego użycia wyników (`core/src/provenance.rs`) |
+| 8 | Import playlist z programów DJ-skich (Rekordbox, Serato, Traktor) | Porównanie z FtF | 🔴 | Otworzyłoby aplikację na DJ-ów. Duży zakres |
+| 9 | Prostszy widok wyników (jeden werdykt, szczegóły po rozwinięciu) | Porównanie z FtF | 🔴 | Zmiana interfejsu, więc dopiero po wydaniach i za zgodą autora |
+| 10 | Testy na Macu i zgłaszanie błędów macOS | Komentarz w #3 | 🟢 | Autor wprost docenił testy na Macu |
+
+## Do dopisania
+
+- Twoje pomysły z codziennego używania aplikacji.
+- Wyniki testów po każdym wydaniu: co poprawiono, co nadal nie działa.
