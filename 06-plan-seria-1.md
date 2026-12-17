@@ -1,0 +1,89 @@
+# Plan pierwszej serii zmian (gałąź `Improvements`)
+
+Stan na 17.12.2026, baza: upstream `main` `a3f1b2c` (po 0.12.1), scalony do `Improvements` (`b746e60`).
+Ten plan powstał z Twojej listy punktów 1–20. Numery w nawiasach, np. **(p. 6)**, to numery z Twojej wiadomości.
+
+## Zasady tej serii
+
+1. **Jedna zmiana = jeden commit** na gałęzi `Improvements`. Commity są małe i niezależne, żebyś mógł je potem rozdzielić na PR-y, jak zechcesz.
+2. **Nic nie idzie na GitHuba bez Twojej zgody.** Wypycham do `origin/Improvements` dopiero, gdy powiesz.
+3. **Najpierw makiety, potem kod (p. 12).** Każda zmiana wyglądu dostaje makietę HTML/CSS z kolorami aplikacji. Kod piszę dopiero, gdy ją zaakceptujesz.
+4. **Inspiracje, nie kopie (p. 1, AGENTS.md).** Studiuję zachowanie i pomysły innych programów (Spek, Fakin' The Funk, Audacity, iZotope RX), ale kod piszę od zera pod architekturę FlacCompagnon. Nie kopiuję kodu, tekstów ani stałych. Każda inspiracja dostaje jedną linię w opisie commita (program, pomysł, licencja) i wpis w nowej sekcji README „Inspirations”.
+5. **Dokumentacja razem z kodem (p. 1).** Każdy commit, który zmienia zachowanie, aktualizuje w tym samym commicie `README.md`, `docs/user-guide.md` (i `docs/fr/`, jeśli dotyczy) oraz `docs/spectrograms.md`, jeśli zmienia spektrogram.
+6. **Notatki z gałęzi `notes` są źródłem kierunku (p. 9).** Punkty odwołują się do pozycji z raportu „Konkurencja FlacCompagnon i pomysły” (np. „roadmapa #18”).
+7. **Teksty w UI po angielsku.** Inspektor ma też wersję francuską (`t("…", "…")`), więc nowe teksty w inspektorze dostają oba języki.
+8. **Weryfikacja przed każdym commitem:** `npx tsc --noEmit`, `npm run build`, `cargo test`, `cargo clippy`. Na koniec sam klikam aplikację (p. 2), potem uruchamiam ją dla Ciebie (p. 3).
+
+## Ustalenia z kodu, które zmieniają zakres
+
+- **Przekładanie kolumn (p. 13) już istnieje**, ale jest ukryte: trzeba przytrzymać nagłówek kolumny przez ok. 0,35 s i dopiero wtedy przeciągnąć (`src/components/useColumnDrag.ts`). Nie ma żadnej podpowiedzi, więc nikt tego nie odkryje. Zadanie to więc **pokazanie tej funkcji**, a nie pisanie jej od nowa.
+- **Napis „Analyzing…” bez nazwy pliku (p. 7)** ma prostą przyczynę. Postęp przychodzi z Rusta dopiero, gdy pierwszy plik jest **skończony**. Wcześniej program przechodzi foldery, sprawdza, które pliki można wziąć z poprzednich wyników, i równolegle dekoduje kilka plików do pamięci. Interfejs o niczym z tego nie wie.
+- **Wolny spektrogram w inspektorze (p. 16).** Po otwarciu inspektora cały utwór jest dekodowany do pamięci (`open_inspection` → `Source::open`), a potem liczona jest pełna transformata STFT na każdej ramce. Zanim zaprojektuję tryb Fast, **zmierzę, ile trwa każdy etap** (dekodowanie, FFT, rysowanie). Od tego zależy, co da się przyspieszyć.
+- **„Partial analysis” (p. 18)** to werdykt inspektora (`src/inspection/AnalysisResults.tsx`), gdy brak ostrzeżeń, ale nie wszystkie testy dały wynik. Przykłady: plik z wczytanego raportu bez części pomiarów, format, dla którego test transkodowania nie działa (np. inna częstotliwość niż 32/44,1/48 kHz), analiza wybranych testów albo test, który nie dał rozstrzygnięcia.
+- **Pasek odtwarzacza ma już poziom głośności na żywo** z Rusta (`playback://level`, ok. 16 razy na sekundę, używany przez „słupki equalizera” w wierszu). Wizualizację przy przycisku Play (p. 10) można zbudować na tym bez nowego kodu audio.
+
+## Kolejność prac
+
+Etap A: rzeczy bez nowego wyglądu, od razu do kodu. Etap B: makiety do akceptacji. Etap C: kod zmian wyglądu. Etap D: spektrogram Fast (najwięcej pracy).
+
+### Etap A: bez makiet
+
+| Commit | Co | Punkty | Gdzie w kodzie | Uwagi |
+| --- | --- | --- | --- | --- |
+| A1 | Sekcja README „Inspirations” i aktualizacja dokumentacji zasad | p. 1 | `README.md` | Pusta lista na start, uzupełniana przez kolejne commity. Pytanie poniżej, czy autor zechce tę sekcję w PR-ach |
+| A2 | Wyjaśnienie „Partial analysis”: podpowiedź (tooltip) i linijka pod werdyktem z listą testów, które nie dały wyniku i dlaczego | p. 18 | `src/inspection/AnalysisResults.tsx`, `docs/user-guide.md` | EN + FR. Test: każdy powód „niepełnej” analizy daje właściwy opis |
+| A3 | Kliknięcie w ekran startowy otwiera wybór folderu do analizy (przeciąganie nadal działa) | p. 14 | `src/components/Dropzone.tsx`, `src/api.ts` (okno wyboru folderu Tauri) | Mała zmiana tekstu, np. „Drop or click to choose a folder”. Zachować natywne przeciąganie (AGENTS: „Behaviour to preserve”) |
+
+### Etap B: makiety do akceptacji (jedna strona z wariantami)
+
+Jedna strona HTML z kolorami i czcionkami aplikacji (`theme.css`), pokazana Ci przed kodowaniem. Na każdy punkt 2–3 warianty do wyboru:
+
+1. Kolumna z werdyktem po prawej (p. 8).
+2. Panel postępu analizy z ETA i szczegółami (p. 6, 7, 15).
+3. Większy, ładniejszy odtwarzacz z lepiej widocznymi paskami i wizualizacją na żywo (p. 4, 10, 11).
+4. Pasek spektrogramu: Fast/Normal, Auto/Na żądanie, pełny ekran (p. 16, 17, 19).
+5. Panel tagów w trybie „tylko podgląd” i „edycja” (p. 20).
+6. Podpowiedź do przekładania kolumn i kolumna „Folder” (p. 5, 13).
+
+### Etap C: kod zmian wyglądu (po akceptacji makiet)
+
+| Commit | Co | Punkty | Gdzie w kodzie | Jak | Inspiracja |
+| --- | --- | --- | --- | --- | --- |
+| C1 | Lepiej widoczne paski odtwarzacza (postęp utworu, głośność) na ciemnym tle | p. 4 | `PlaybackSeekBar.css`, `PlaybackOutputControls` | Jaśniejszy tor, wyraźniejsze wypełnienie i uchwyt. Kolory tylko z tokenów `theme.css`. Sprawdzić kontrast ≥ 3:1 (WCAG dla elementów graficznych) | – |
+| C2 | Większy, ładniejszy odtwarzacz | p. 11 | `Footer.tsx`, `PlaybackTransport.*` | Wyższy pasek, większy przycisk Play, tytuł i wykonawca obok. Rozmiary dopasowane do sąsiednich elementów (AGENTS: zasada rozmiaru kontrolek) | Odtwarzacze Apple Music, Qobuz (tylko układ) |
+| C3 | Wizualizacja na żywo obok Play | p. 10 | nowy komponent, np. `PlaybackScope.tsx` | Mała przewijana „fala” z historii poziomu `playback://level`. Prawdziwe pasma częstotliwości wymagałyby FFT w wątku audio, więc to dopiero ewentualny krok drugi | – |
+| C4 | Kolumna „Folder” | p. 5 | `resultColumns.tsx`, `format.ts` | Nazwa folderu nadrzędnego, pełna ścieżka w podpowiedzi, sortowanie. Nowa kolumna domyślnie widoczna lub ukryta (do decyzji) | – |
+| C5 | Widoczne przekładanie kolumn | p. 13 | `useColumnDrag.ts`, `ColumnMenu.tsx` | Kursor „chwytaka” po najechaniu na nagłówek, krótsze przytrzymanie, przeciąganie także w menu kolumn (prawy klik), przycisk „Reset column order” | – |
+| C6 | Kolumna werdyktu po prawej | p. 8 | `core` lub `src/format.ts` (jedna funkcja werdyktu), `resultColumns.tsx`, `AnalysisResults.tsx` | Poziomy: **OK**, **Doubtful** (wątpliwości), **Fake** (upscaled / upsampled / transcoded), **Damaged** (zła suma MD5, błędy dekodowania, kliki/dropouty), **Unreadable** (błąd odczytu). Kolor + ikona + tekst. Jedna funkcja dla tabeli i inspektora (AGENTS: nie duplikować zachowania). Test na każdy poziom | Fakin' The Funk (jeden werdykt na plik), roadmapa #18 i #19 |
+| C7 | Tryb tagów „tylko podgląd” / „edycja” | p. 20 | `TagPanel.tsx`, `useTagEditor.ts` | Przełącznik w nagłówku panelu. W podglądzie pola tylko do odczytu, bez przycisków zapisu i wyszukiwania online. Wybór zapamiętany | – |
+
+### Etap D: postęp na żywo i spektrogram
+
+| Commit | Co | Punkty | Gdzie w kodzie | Jak |
+| --- | --- | --- | --- | --- |
+| D1 | Etapy przed analizą: „Scanning folders… 1 234 files found”, „Checking previous results…”, potem lista plików, które są **teraz** analizowane | p. 7, 15 | `src-tauri/src/commands/analysis.rs`, `batch.rs`, `useAnalysis.ts`, `Progress.tsx` | Nowe zdarzenia postępu: etap, plik rozpoczęty, plik skończony. Typy w `src/types.ts` |
+| D2 | ETA i tempo analizy | p. 6 | `Progress.tsx`, nowa czysta funkcja w `format.ts` | Szacunek liczony z przetworzonych **bajtów**, nie plików (duży plik hi-res trwa dłużej). Pokazywany dopiero po kilku plikach lub ok. 10 s (zalecenie NN/g z raportu). Test jednostkowy funkcji ETA |
+| D3 | Szczegóły na żywo w pozostałych długich procesach: konwersja, generowanie spektrogramów, głośność albumu, otwieranie inspektora („Decoding…”, „Computing spectrogram…”) | p. 15 | `useAnalysis.ts`, `ConvertPanel`, `inspection` | Ten sam komponent postępu wszędzie |
+| D4 | Pomiar czasu etapów spektrogramu | p. 16 | `spectrogram/`, `inspection/mod.rs` | Tylko pomiar i notatka z liczbami. Bez zmian w zachowaniu i bez commita, jeśli nic nie trzeba zmieniać |
+| D5 | Spektrogram **Fast** | p. 16 | `spectrogram/src/analysis/`, `inspection/mod.rs` | Własny kod. Pomysł znany ze Speka i opisany w podręcznikach DSP: zamiast liczyć FFT na każdej ramce i potem uśredniać, liczymy jedną FFT na kolumnę pikseli w równych odstępach, z mniejszym FFT. Jeśli głównym kosztem jest dekodowanie, Fast dekoduje tylko potrzebne fragmenty (przeskakiwanie w pliku). Obraz jest mniej dokładny i pomiary inspektora muszą to uczciwie opisać |
+| D6 | Wybór Fast/Normal na pasku inspektora | p. 16 | `inspection/PlotToolbar.tsx`, `model.ts` | Wybór zapamiętany. Normal zostaje domyślny, dopóki autor nie zdecyduje inaczej |
+| D7 | Spektrogram automatycznie albo po kliknięciu „Load” | p. 17 | `TrackInspector.tsx`, `Inspector.tsx` | Przełącznik na pasku. W trybie „Na żądanie” zmiana utworu pokazuje przycisk „Load spectrogram” zamiast od razu dekodować |
+| D8 | Pełny ekran spektrogramu | p. 19 | `Inspector.tsx`, `SignalPlot.tsx` | Przycisk i klawisz F, Esc wychodzi. Zoom, markery i oś działają tak samo |
+
+## Testy, które zrobię sam (p. 2)
+
+Po napisaniu całości uruchamiam aplikację i przechodzę scenariusz: analiza folderu z wieloma plikami (postęp, ETA, etapy), anulowanie, wczytanie raportu JSON, werdykty na plikach ze znanym wynikiem, odtwarzanie (paski, wizualizacja), kolumny (folder, przekładanie), tagi w obu trybach, inspektor (Fast/Normal, Auto/Load, pełny ekran). Na koniec uruchamiam aplikację dla Ciebie (p. 3).
+
+## Pytania do Ciebie
+
+1. **Werdykt (p. 8):** czy 5 poziomów OK / Doubtful / Fake / Damaged / Unreadable Ci pasuje? Czy werdykt ma być pierwszą kolumną po prawej stronie tabeli i być zawsze widoczny (przyklejony)?
+2. **Folder (p. 5):** czy chodzi o nową kolumnę w tabeli wyników, czy o pole w panelu z danymi utworu (tagi / inspektor)?
+3. **README „Inspirations” (p. 1):** dopisuję to w forku. Autor ma w AGENTS.md zasadę, że inspiracje opisuje się w opisie commita lub PR. Czy w PR-ach do autora sekcję README zostawiamy, czy tylko opisy commitów?
+4. **Fast jako domyślny?** Proponuję Normal jako domyślny (nie zmienia zachowania autora), a Fast jako wybór.
+
+## Ryzyka
+
+- **Zmiany UI wymagają zgody autora.** Zielone światło dotyczy kolejnych zmian, ale werdykt (roadmapa #18) i większy odtwarzacz zmieniają układ. Przy PR-ach warto opisać je jako propozycję z makietą.
+- **Werdykt to obietnica.** Detektory Upscaling i Upsampling autor opisuje jako wymagające walidacji. Poziom „Fake” musi więc mieć uczciwy opis („likely”), a nie udawać pewności.
+- **Fast nie może dawać innych pomiarów.** Tryb Fast zmienia tylko obraz. Werdykty i liczby z analizy zostają bez zmian.
+- **Rozmiar plików.** `TagPanel.tsx` (302 linie) i `ResultsTable.tsx` (300) są już na limicie AGENTS.md. Każda zmiana w nich zaczyna się od wydzielenia części do osobnego pliku.
