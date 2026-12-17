@@ -92,3 +92,13 @@ Po napisaniu całości uruchamiam aplikację i przechodzę scenariusz: analiza f
 - **Werdykt to obietnica.** Detektory Upscaling i Upsampling autor opisuje jako wymagające walidacji. Poziom „Fake” musi więc mieć uczciwy opis („likely”), a nie udawać pewności.
 - **Fast nie może dawać innych pomiarów.** Tryb Fast zmienia tylko obraz. Werdykty i liczby z analizy zostają bez zmian.
 - **Rozmiar plików.** `TagPanel.tsx` (302 linie) i `ResultsTable.tsx` (300) są już na limicie AGENTS.md. Każda zmiana w nich zaczyna się od wydzielenia części do osobnego pliku.
+
+## Makiety: uwagi i decyzje (17.12.2026)
+
+Makiety: [FlacCompagnon – makiety serii 1](https://claude.ai/artifact/QaGpXxtGXBvSCtynZesrz4) (prywatne).
+
+1. **Tabela:** zaakceptowana. Warunek: nic na nic nie najeżdża. Podpowiedź pojawia się z opóźnieniem pod kursorem, poza wierszem; długie ścieżki ucinają się „…” w swojej kolumnie, pełna ścieżka w podpowiedzi.
+2. **Postęp:** jak najwięcej danych. Wariant B (etapy + pliki liczone teraz) plus **wariant C: dziennik na żywo w stylu terminala** (czas, zdarzenie, plik, czasy etapów, wynik; można skopiować).
+3. **Odtwarzacz:** zaakceptowany, ale fala na żywo **po lewej stronie przycisków** (przed „Poprzedni”).
+4. **Pełny ekran spektrogramu:** surowy, w stylu Speka: czarne tło, cienkie osie kHz i czasu, pasek skali dB, linia z danymi pliku czcionką o stałej szerokości, bez ozdób.
+5. **Tagi:** zaakceptowane. Wartości **pełne i w jednej linii**: przewijanie w poziomie po najechaniu (istniejący `MarqueeText`), pełny tekst w podpowiedzi, kopiowanie kliknięciem, panel można poszerzyć. W trybie View także Folder i Path.
