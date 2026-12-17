@@ -9,6 +9,7 @@ Prywatne notatki z rozmów o forku `Szpieg0/FlacCompagnon`. Nie są częścią a
 | [03-tauri.md](03-tauri.md) | Czym jest Tauri i jak jest użyte w projekcie |
 | [04-workflow.md](04-workflow.md) | Sposób pracy ustalony na podstawie odpowiedzi autora w issue #3 |
 | [06-plan-seria-1.md](06-plan-seria-1.md) | **Plan pierwszej serii zmian** (punkty 1–20, commity, makiety, pytania) |
+| [07-spek-studium.md](07-spek-studium.md) | Jak Spek liczy spektrogram szybko i pomysł na tryb Fast |
 | [05-pomysly.md](05-pomysly.md) | Pierwsza lista pomysłów (zastąpiona przez raport poniżej) |
 | [reports/Konkurencja FlacCompagnon i pomysły.md](<reports/Konkurencja FlacCompagnon i pomysły.md>) | **Duże badanie konkurencji** i mapa drogowa 50 ulepszeń (funkcje + design) |
 | [research_notes/](research_notes/) | Surowe notatki z badania (7 plików, po angielsku) |
