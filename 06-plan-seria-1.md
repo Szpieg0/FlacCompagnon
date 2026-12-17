@@ -30,7 +30,6 @@ Etap A: rzeczy bez nowego wyglądu, od razu do kodu. Etap B: makiety do akceptac
 
 | Commit | Co | Punkty | Gdzie w kodzie | Uwagi |
 | --- | --- | --- | --- | --- |
-| A1 | Sekcja README „Inspirations” i aktualizacja dokumentacji zasad | p. 1 | `README.md` | Pusta lista na start, uzupełniana przez kolejne commity. Pytanie poniżej, czy autor zechce tę sekcję w PR-ach |
 | A2 | Wyjaśnienie „Partial analysis”: podpowiedź (tooltip) i linijka pod werdyktem z listą testów, które nie dały wyniku i dlaczego | p. 18 | `src/inspection/AnalysisResults.tsx`, `docs/user-guide.md` | EN + FR. Test: każdy powód „niepełnej” analizy daje właściwy opis |
 | A3 | Kliknięcie w ekran startowy otwiera wybór folderu do analizy (przeciąganie nadal działa) | p. 14 | `src/components/Dropzone.tsx`, `src/api.ts` (okno wyboru folderu Tauri) | Mała zmiana tekstu, np. „Drop or click to choose a folder”. Zachować natywne przeciąganie (AGENTS: „Behaviour to preserve”) |
 
@@ -52,10 +51,16 @@ Jedna strona HTML z kolorami i czcionkami aplikacji (`theme.css`), pokazana Ci p
 | C1 | Lepiej widoczne paski odtwarzacza (postęp utworu, głośność) na ciemnym tle | p. 4 | `PlaybackSeekBar.css`, `PlaybackOutputControls` | Jaśniejszy tor, wyraźniejsze wypełnienie i uchwyt. Kolory tylko z tokenów `theme.css`. Sprawdzić kontrast ≥ 3:1 (WCAG dla elementów graficznych) | – |
 | C2 | Większy, ładniejszy odtwarzacz | p. 11 | `Footer.tsx`, `PlaybackTransport.*` | Wyższy pasek, większy przycisk Play, tytuł i wykonawca obok. Rozmiary dopasowane do sąsiednich elementów (AGENTS: zasada rozmiaru kontrolek) | Odtwarzacze Apple Music, Qobuz (tylko układ) |
 | C3 | Wizualizacja na żywo obok Play | p. 10 | nowy komponent, np. `PlaybackScope.tsx` | Mała przewijana „fala” z historii poziomu `playback://level`. Prawdziwe pasma częstotliwości wymagałyby FFT w wątku audio, więc to dopiero ewentualny krok drugi | – |
-| C4 | Kolumna „Folder” | p. 5 | `resultColumns.tsx`, `format.ts` | Nazwa folderu nadrzędnego, pełna ścieżka w podpowiedzi, sortowanie. Nowa kolumna domyślnie widoczna lub ukryta (do decyzji) | – |
+| C4 | Kolumny „Folder” i „Path” | p. 5 | `resultColumns.tsx`, `format.ts` | Folder nadrzędny i pełna ścieżka, sortowanie, włączane w menu kolumn jak MD5 | Fakin' The Funk |
 | C5 | Widoczne przekładanie kolumn | p. 13 | `useColumnDrag.ts`, `ColumnMenu.tsx` | Kursor „chwytaka” po najechaniu na nagłówek, krótsze przytrzymanie, przeciąganie także w menu kolumn (prawy klik), przycisk „Reset column order” | – |
-| C6 | Kolumna werdyktu po prawej | p. 8 | `core` lub `src/format.ts` (jedna funkcja werdyktu), `resultColumns.tsx`, `AnalysisResults.tsx` | Poziomy: **OK**, **Doubtful** (wątpliwości), **Fake** (upscaled / upsampled / transcoded), **Damaged** (zła suma MD5, błędy dekodowania, kliki/dropouty), **Unreadable** (błąd odczytu). Kolor + ikona + tekst. Jedna funkcja dla tabeli i inspektora (AGENTS: nie duplikować zachowania). Test na każdy poziom | Fakin' The Funk (jeden werdykt na plik), roadmapa #18 i #19 |
+| C6 | Kolumna werdyktu (kolor + legenda w podpowiedzi i pod tabelą) | p. 8 | `core` lub `src/format.ts` (jedna funkcja werdyktu), `resultColumns.tsx`, `AnalysisResults.tsx` | Poziomy: **OK**, **Doubtful** (wątpliwości), **Fake** (upscaled / upsampled / transcoded), **Damaged** (zła suma MD5, błędy dekodowania, kliki/dropouty), **Unreadable** (błąd odczytu). Kolor + ikona + tekst. Jedna funkcja dla tabeli i inspektora (AGENTS: nie duplikować zachowania). Test na każdy poziom | Fakin' The Funk (jeden werdykt na plik), roadmapa #18 i #19 |
 | C7 | Tryb tagów „tylko podgląd” / „edycja” | p. 20 | `TagPanel.tsx`, `useTagEditor.ts` | Przełącznik w nagłówku panelu. W podglądzie pola tylko do odczytu, bez przycisków zapisu i wyszukiwania online. Wybór zapamiętany | – |
+
+### Na koniec serii
+
+| Commit | Co |
+| --- | --- |
+| Z1 | Sekcja README „Inspirations” z listą wszystkich inspiracji serii (tylko fork) |
 
 ### Etap D: postęp na żywo i spektrogram
 
@@ -74,12 +79,12 @@ Jedna strona HTML z kolorami i czcionkami aplikacji (`theme.css`), pokazana Ci p
 
 Po napisaniu całości uruchamiam aplikację i przechodzę scenariusz: analiza folderu z wieloma plikami (postęp, ETA, etapy), anulowanie, wczytanie raportu JSON, werdykty na plikach ze znanym wynikiem, odtwarzanie (paski, wizualizacja), kolumny (folder, przekładanie), tagi w obu trybach, inspektor (Fast/Normal, Auto/Load, pełny ekran). Na koniec uruchamiam aplikację dla Ciebie (p. 3).
 
-## Pytania do Ciebie
+## Decyzje (17.12.2026)
 
-1. **Werdykt (p. 8):** czy 5 poziomów OK / Doubtful / Fake / Damaged / Unreadable Ci pasuje? Czy werdykt ma być pierwszą kolumną po prawej stronie tabeli i być zawsze widoczny (przyklejony)?
-2. **Folder (p. 5):** czy chodzi o nową kolumnę w tabeli wyników, czy o pole w panelu z danymi utworu (tagi / inspektor)?
-3. **README „Inspirations” (p. 1):** dopisuję to w forku. Autor ma w AGENTS.md zasadę, że inspiracje opisuje się w opisie commita lub PR. Czy w PR-ach do autora sekcję README zostawiamy, czy tylko opisy commitów?
-4. **Fast jako domyślny?** Proponuję Normal jako domyślny (nie zmienia zachowania autora), a Fast jako wybór.
+1. **Werdykt (p. 8):** zwykła kolumna w tabeli, obok tytułu i innych danych, oznaczona kolorem. Legenda po najechaniu kursorem oraz na dole tabeli.
+2. **Folder (p. 5):** nowe kolumny w tabeli, tak jak MD5: **Folder** i **Path** (pełna ścieżka), jak w Fakin' The Funk.
+3. **Sekcja README „Inspirations”:** tylko w forku. Dlatego trafi do **jednego osobnego commita na końcu serii**, który pomijasz przy PR-ach do autora. Commity z funkcjami mają inspirację tylko w opisie commita (zasada autora).
+4. **Spektrogram:** Normal zostaje domyślny, Fast jako wybór. Fast wzorujemy na sposobie działania Speka (pomysł, nie kod: Spek jest na GPL, więc jego kodu nie wolno przenosić).
 
 ## Ryzyka
 
