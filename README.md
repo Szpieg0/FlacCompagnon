@@ -552,6 +552,22 @@ On the tagging side: **AcoustID/Chromaprint audio fingerprinting** so a track ca
 - [Phémios](https://github.com/craft-and-code/phemios) is a desktop music player that displays FlacCompagnon analysis results and spectrograms for tracks in its library through Aède.
 - [Audio Fake Detector PRO](https://github.com/alessandrocomito/audiofakedetectorpro) offers an alternative lossless PCM verification mode through FlacCompagnonCLI, its custom command-line frontend based on FlacCompagnon.
 
+## Inspirations
+
+Some features of this fork were shaped by studying other tools. Only ideas
+were taken: no code, text, icons or artwork was copied from them, and each
+commit says which idea it followed.
+
+- [Spek](https://github.com/alexkay/spek) (GPL-3.0), acoustic spectrum
+  analyser. Its speed and plain look inspired the **Fast** spectrogram mode
+  (the whole track computed while it is decoded, non-overlapping windows,
+  columns drawn as they finish) and the raw **Full screen** spectrogram
+  (black background, thin kHz and time axes, a dB scale). Both are written
+  from scratch on top of FlacCompagnon's own spectrogram code.
+- [Fakin' The Funk?](https://fakinthefunk.net/) (freeware), lossless audio
+  checker. Its table inspired the **Folder** and **Path** columns and the
+  idea of one **Verdict** per file that reads at a glance.
+
 ## References
 
 - J. Lacroix, Y. Prime, A. Remy & O. Derrien, AES 139th Convention, Paper 9416, New York, 2015 — [AES e-Library #17972](https://aes.org/publications/elibrary-page/?id=17972).
