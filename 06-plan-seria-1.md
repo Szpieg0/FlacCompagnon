@@ -102,3 +102,21 @@ Makiety: [FlacCompagnon – makiety serii 1](https://claude.ai/artifact/QaGpXxtG
 3. **Odtwarzacz:** zaakceptowany, ale fala na żywo **po lewej stronie przycisków** (przed „Poprzedni”).
 4. **Pełny ekran spektrogramu:** surowy, w stylu Speka: czarne tło, cienkie osie kHz i czasu, pasek skali dB, linia z danymi pliku czcionką o stałej szerokości, bez ozdób.
 5. **Tagi:** zaakceptowane. Wartości **pełne i w jednej linii**: przewijanie w poziomie po najechaniu (istniejący `MarqueeText`), pełny tekst w podpowiedzi, kopiowanie kliknięciem, panel można poszerzyć. W trybie View także Folder i Path.
+
+## Postęp (17.12.2026)
+
+Commity na `Improvements` (lokalnie, niewysłane):
+
+| Commit | Punkt | Zmiana |
+| --- | --- | --- |
+| `eccb94f` | p. 18 | Wyjaśnienie „Partial analysis” z listą brakujących testów |
+| `92996a6` | p. 14 | Kliknięcie ekranu startowego otwiera wybór folderu |
+| `925da0b` | p. 4 | Widoczne paski odtwarzacza i postępu (nowy token `--track`) |
+| `075a94d` | p. 11 | Większy odtwarzacz: okładka, tytuł, wykonawca, format |
+| `685b40b` | p. 10 | Fala na żywo po lewej od przycisków |
+| `d8dba0e` | p. 5 | Kolumny Folder i Path |
+| `a3ee93d` | p. 13 | Widoczne przekładanie kolumn (uchwyt, podpowiedź) |
+| `a88eddd` | p. 8 | Kolumna Verdict z legendą i tym samym werdyktem w inspektorze |
+| `9313249` | p. 20 | Tryb View/Edit w panelu tagów |
+
+Zostało: etap D (postęp na żywo z ETA i dziennikiem, spektrogram Fast, Auto/Load, pełny ekran) i commit Z1 (README „Inspirations”, tylko fork).
