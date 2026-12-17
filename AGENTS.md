@@ -136,14 +136,38 @@ If a command cannot run in the current environment, say which verification is mi
 
 Comments explain **why**, not what. The codebase's existing style — a short paragraph above a non-obvious function explaining the constraint that shaped it (a Tauri quirk, a race, a format limitation) — is the standard to match. Do not add comments that restate the code.
 
-## Working from other people's code
+## Learning from other people's code
 
-An AI assistant working on this repo has read a huge amount of public code during training, and can fetch and read live repositories or web pages when browsing is available. Left unguided, that's a real risk for a project whose whole premise — detecting fake-lossless audio via spectral heuristics — overlaps with existing open-source and freeware tools (spectrogram viewers, fake-detection utilities, and the like). Asked to "add a heuristic for X," an assistant can end up reproducing a known tool's approach, naming, or even its bugs without ever being told to copy anything — it just resembles what it has already seen. (Source: [Coder avec l'IA sans pomper le projet d'un autre ?](https://korben.info/ia-clone-projet-open-source.html) — a shipped app pulled after it turned out to share its name, its features, and even its bugs with an existing open-source project, entirely unintentionally.)
+FlacCompagnon sits in a crowded space: spectrogram viewers, fake-lossless detectors, rip verifiers, tag editors. Studying how those tools solve a problem is normal engineering and is encouraged — it is how a feature gets a sensible design instead of a naive one. What is not acceptable is **reproducing** another project: its code, its structure, its wording, its quirks. The goal is to learn the _idea_ and then build our own implementation of it.
 
-- **Do not fetch, clone, or read another project's source** (open-source or not) to use as a model for how to implement something here, unless the maintainer explicitly asks and scopes it. Reading a _format specification_ or _protocol documentation_ is fair game — that's how a decoder gets written correctly — reading another project's _implementation_ to copy its structure is not.
-- Implement from the spec and from first principles, not from memory of a specific known codebase. Describing an algorithm in your own words and writing it fresh is fine; reproducing a particular project's actual code — variable names, structure, comments, bugs and all — is not, even unprompted and even recalled from training data rather than fetched live.
+An AI assistant has two extra risks here. It has read a huge amount of public code in training, so a "fresh" implementation can quietly resemble a known one, and it can fetch live repositories when browsing is available. Without care it can end up with another tool's approach, naming, or even its bugs without ever being told to copy anything. (Source: [Coder avec l'IA sans pomper le projet d'un autre ?](https://korben.info/ia-clone-projet-open-source.html) — a shipped app pulled after it turned out to share its name, its features, and even its bugs with an existing open-source project, entirely unintentionally.) The rules below keep the benefit of studying prior art and remove that risk.
+
+### What is allowed
+
+- **Study other tools' behaviour, features, documentation and user interface**, including papers, specifications, manuals, changelogs and reviews. Comparing against competitors to find gaps is part of the job.
+- **Read the source of publicly available open-source projects to understand an approach** (the algorithm, the data flow, the edge cases it handles, the trade-offs it chose). Check the licence first and note it. This applies equally to code you fetch and code you recall from training.
+- **Take the idea and implement it ourselves.** Two tools may legitimately end up with the same feature, the same visible behaviour and the same published algorithm.
+
+### What is not allowed
+
+- **Never read or use code that is not legitimately public**: leaked, decompiled, disassembled or proprietary source.
+- **Never copy or paraphrase-by-line**: code, function bodies, control flow, module layout, identifiers, comments, error messages, user-facing strings, icons, branding or distinctive layout. Renaming variables is not reimplementing.
+- **Never carry over another project's bugs or quirks** on purpose. If our output matches theirs on an edge case where theirs is wrong, that is a defect in ours.
+- **Never copy constants or thresholds** from another tool's code. Derive or measure them and cite the source, as the Rust rules already require. A threshold that appears here only because it appears there is unreviewable.
+- **Never take code in** — even permissively licensed — without a deliberate decision by the maintainer. Reusing code means a dependency or a vendored copy with its licence recorded in `THIRD_PARTY_NOTICES.txt`; it is never done by pasting. Copyleft code (GPL, AGPL) cannot be taken in at all: the app is MIT and `core` is MPL-2.0.
+
+### How to work
+
+1. **Study, then close the source.** Write down in your own words what the approach does and why (inputs, outputs, the idea, the failure cases). Implement from those notes and from the specification, not with the other code open beside you.
+2. **Design for our architecture.** The result has to fit the layering and module rules in this file. Code that mirrors another project's structure usually breaks them.
+3. **Verify independently.** Tests need ground truth derived on our own (reference encoder, bit-exact replica, known-good file), as the Tests section requires. Another tool's verdicts can be an extra cross-check, never the oracle.
+4. **Say what you consulted.** When a change was shaped by a specific tool, put one line in the commit or PR description: which tool, which idea, its licence. This is not an admission of copying; it is the record that shows we studied and rebuilt.
+5. **Ask when unsure.** If you cannot tell whether something is the idea or the expression of it, treat it as expression and rewrite it, or ask the maintainer.
+
+### Names and the pre-release pass
+
 - Before naming anything new that ships to users (a new binary, a new feature), check the name isn't already in use elsewhere first.
-- Before a release, a deliberate comparison pass against the handful of existing tools this app's feature set overlaps with is worth the same checklist status as `cargo clippy`/`cargo test` — not to avoid _similar features_ (that's normal and expected of any tool in the same space) but to catch anything that's copied rather than reimplemented: matching interface text, matching internal naming, matching edge-case bugs.
+- Before a release, a deliberate comparison pass against the existing tools this app's feature set overlaps with has the same checklist status as `cargo clippy`/`cargo test`. It is not there to avoid _similar features_ (that is normal and expected) but to catch anything that is copied rather than reimplemented: matching interface text, matching internal naming, matching edge-case bugs.
 
 ## Behaviour to preserve
 
