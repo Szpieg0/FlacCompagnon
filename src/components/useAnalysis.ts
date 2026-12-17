@@ -1,55 +1,52 @@
 import { batch, createMemo, createSignal } from "solid-js";
-// The analysis session: what's been analyzed, in what order it's shown, and
-// the busy/progress state of whatever backend task is running.
-//
-// Display order is kept separate from `report.files` (which the backend
-// returns path-sorted) because dragging rows rearranges it, and that manual
-// order is what CSV/JSON/M3U exports use — "the order you see is the order you
-// get". Re-analyzing keeps it: existing rows stay put, new files are appended.
+// Manual display order drives exports and stays independent of path sorting.
+import { removeRowsKeepingAlbumEvidence, repointAlbumEvidencePaths } from "../albumEvidence";
 import * as api from "../api";
-import type { FolderReport, Progress, SpectrogramColor, SpectrogramSize } from "../types";
+import { baseName } from "../format";
+import type {
+  FolderReport,
+  Progress,
+  ProgressTask,
+  Relocation,
+  SpectrogramColor,
+  SpectrogramSize,
+} from "../types";
+import { filesInDisplayOrder, mergeAnalysisReport } from "./analysisReport";
+import { useAlbumMeasurement } from "./useAlbumMeasurement";
+import { useBatchCancellation } from "./useBatchCancellation";
 export interface UseAnalysisArgs {
   onToast: (msg: string, kind?: "info" | "error") => void;
-  /// Called with the paths that vanished, so caches and the selection can drop
-  /// them.
   onFilesChanged: (present: Set<string>) => void;
+  onFilesRefreshed: (paths: string[]) => void;
 }
+type Task = ProgressTask | "album" | "report";
+
 export function useAnalysis(props: UseAnalysisArgs) {
   const [report, setReport] = createSignal<FolderReport | null>(null);
   const [targets, setTargets] = createSignal<string[]>([]);
   const [displayOrder, setDisplayOrder] = createSignal<string[]>([]);
-  const [busy, setBusy] = createSignal(false);
+  const [task, setTask] = createSignal<Task | null>(null);
+  const busy = () => task() != null;
+  const canCancel = () => busy() && task() !== "report";
+  const { cancelling, cancel: cancelTask, settle } = useBatchCancellation(canCancel, (message) =>
+    props.onToast(message, "error"),
+  );
   const [progressLabel, setProgressLabel] = createSignal("Working…");
-  const [progressPercent, setProgressPercent] = createSignal(0);
-  const [cancelling, setCancelling] = createSignal(false);
-  // True when the current listing came from a reloaded `.json` report rather
-  // than from analyzing files. Only that case can hold paths whose files have
-  // moved since — a fresh analysis just opened every one of them.
-  const [loadedFromReport, setLoadedFromReport] = createSignal(false);
-  // Where that report was read from, so its file can be updated in place after
-  // the listing has been repointed at moved files. `null` for a listing that
-  // never came from a report — there is nothing to overwrite then.
+  const [progressPercent, setProgressPercent] = createSignal<number | null>(0);
+  const [spectrogramReport, setSpectrogramReport] = createSignal<{
+    message: string;
+    errors: string[];
+    directories: string[];
+  } | null>(null);
+  const [reportLoadVersion, setReportLoadVersion] = createSignal(0);
   const [reportPath, setReportPath] = createSignal<string | null>(null);
-  // Spectrogram rendering works on files already listed, so the table stays up
-  // while it runs; an analysis replaces the list, so it doesn't.
-  const [keepResultsWhileBusy, setKeepResultsWhileBusy] = createSignal(false);
-  // Read inside catch blocks to tell "the user cancelled" from a real failure.
-  const userCancelled = { current: false };
-  /// `report.files` in display order — the single source of truth for anything
-  /// that needs "what the table shows".
-  const orderedFiles = createMemo(() => {
-    const current = report();
-    if (!current) return [];
-    const byPath = new Map(current.files.map((f) => [f.path, f]));
-    return displayOrder()
-      .map((p) => byPath.get(p))
-      .filter((f): f is FolderReport["files"][number] => f != null);
-  });
-  /// `explicitOrder` replaces the display order outright instead of merging
-  /// into it — used when re-importing a saved report, whose file order *is* a
-  /// display order the user arranged before exporting. Without it the imported
-  /// rows would be treated like freshly analyzed ones and re-sorted by path,
-  /// silently discarding the arrangement the export was made to preserve.
+  // Appending audio clears reportPath, but previously imported paths still
+  // need an explicit request before the inspector may decode them.
+  let imported = new Set<string>();
+  const [importError, setImportError] = createSignal<string | null>(null);
+  const showImportError = (error: unknown) =>
+    setImportError(error instanceof Error ? error.message : String(error));
+  const orderedFiles = createMemo(() => filesInDisplayOrder(report(), displayOrder()));
   const applyReport = (next: FolderReport, nextTargets: string[], explicitOrder?: string[]) =>
     batch(() => {
       const present = new Set(next.files.map((f) => f.path));
@@ -67,191 +64,177 @@ export function useAnalysis(props: UseAnalysisArgs) {
       });
       props.onFilesChanged(present);
     });
-  const startTask = (label: string, keepResults = false) => {
-    userCancelled.current = false;
-    setCancelling(false);
-    setKeepResultsWhileBusy(keepResults);
-    setBusy(true);
-    setProgressLabel(label);
-    setProgressPercent(0);
-  };
-  const updateProgress = (p: Progress, verb: string) => {
-    setProgressPercent(p.total > 0 ? Math.round((p.current / p.total) * 100) : 0);
-    setProgressLabel(
-      p.file ? `${verb} ${p.current + 1}/${p.total} — ${p.file}` : `${verb} ${p.total}/${p.total}`,
-    );
-  };
-  const cancelTask = async () => {
-    if (!busy()) return;
-    userCancelled.current = true;
-    setCancelling(true);
-    setProgressLabel("Cancelling…");
-    try {
-      await api.cancelTask();
-    } catch {
-      /* ignore */
-    }
+  const startTask = (kind: Task, label: string) =>
+    batch(() => {
+      setProgressLabel(label);
+      setProgressPercent(kind === "report" || kind === "album" ? null : 0);
+      setTask(kind);
+    });
+  const finishTask = () => settle(() => setTask(null));
+  const updateProgress = (p: Progress, source: ProgressTask) => {
+    if (task() !== source) return;
+    const analyzing = source === "analysis";
+    const verb = analyzing ? "Analyzing" : "Rendering";
+    const complete = Math.min(p.current, p.total);
+    const position = p.file ? Math.min(complete + 1, p.total) : complete;
+    const percent = p.total > 0 ? Math.round((complete / p.total) * 100) : 0;
+    batch(() => {
+      setProgressPercent(analyzing ? Math.min(99, percent) : percent);
+      setProgressLabel(`${verb} ${position}/${p.total}${p.file ? ` — ${p.file}` : ""}`);
+    });
   };
   const reset = () => {
+    imported.clear();
     setReport(null);
     setTargets([]);
     setDisplayOrder([]);
-    setLoadedFromReport(false);
     setReportPath(null);
+    setSpectrogramReport(null);
+    setImportError(null);
     props.onFilesChanged(new Set());
   };
-  /// Analyze `paths`, adding to the current list rather than replacing it.
   const analyze = async (paths: string[]) => {
     if (busy() || paths.length === 0) return;
-    startTask("Analyzing…");
+    setImportError(null);
+    startTask("analysis", "Analyzing…");
+    const previous = report();
+    const nextTargets = [...new Set([...targets(), ...paths])];
     try {
-      const fresh = await api.analyzePaths(paths);
-      // Merge: keep everything already listed, append what's new.
-      const existing = report()?.files ?? [];
-      const known = new Set(existing.map((f) => f.path));
-      const added = fresh.files.filter((f) => !known.has(f.path));
-      const merged: FolderReport = {
-        root: report()?.root ?? fresh.root,
-        files: [...existing, ...added].sort((a, b) => a.path.localeCompare(b.path)),
-        has_flac: [...existing, ...added].some((f) => f.flac_md5 != null),
-      };
-      const nextTargets = [...targets()];
-      for (const t of paths) if (!nextTargets.includes(t)) nextTargets.push(t);
-      applyReport(merged, nextTargets);
-      setLoadedFromReport(false);
-      setReportPath(null);
-      props.onToast(
-        `Added ${added.length} ${added.length === 1 ? "file" : "files"} — ${merged.files.length} in the list.`,
-      );
-    } catch (e) {
-      // Nothing was rendered on cancel or failure (e.g. a dropped file that
-      // isn't a supported format) — whatever was on screen before stays.
-      if (userCancelled.current || String(e).includes("cancelled")) {
-        props.onToast(
-          (report()?.files.length ?? 0) > 0
-            ? "Analysis cancelled — kept the existing list."
-            : "Analysis cancelled.",
-        );
+      const result = await api.analyzePaths(paths, previous?.files ?? []);
+      const { added, refreshed, report: merged } = mergeAnalysisReport(previous, result);
+      for (const file of result.report.files) imported.delete(file.path);
+      batch(() => {
+        if (added) setReportPath(null);
+        if (result.report.files.length || Object.keys(result.album_updates).length > 0) {
+          applyReport(merged, nextTargets);
+        }
+        if (refreshed.length) props.onFilesRefreshed(refreshed);
+      });
+      const completed = result.report.files.length;
+      const count = `${completed} ${completed === 1 ? "file" : "files"}`;
+      if (result.cancelled) {
+        props.onToast(completed ? `Analysis cancelled — kept ${count} from this scan.` : "Analysis cancelled.");
+      } else if (refreshed.length) {
+        props.onToast(`Updated ${refreshed.length} · Added ${added} — ${merged.files.length} in the list.`);
       } else {
-        props.onToast(String(e), "error");
+        props.onToast(
+          completed
+            ? `Added ${count} — ${merged.files.length} in the list.`
+            : `All ${result.skipped} files are already in the list.`,
+        );
       }
+    } catch (e) {
+      showImportError(e);
     } finally {
-      setBusy(false);
-      setCancelling(false);
+      await finishTask();
     }
   };
-  /// Re-import a previously-saved JSON report without re-analyzing any audio.
-  ///
-  /// Flagged as such (`loadedFromReport`) because it is the one path where the
-  /// listing's file paths were not just read from disk: they were recorded
-  /// whenever the report was saved, and the files may have moved since. That
-  /// is what `useMissingFiles` keys its automatic check on.
+  const measureAlbumLoudness = useAlbumMeasurement({
+    busy,
+    report,
+    setReport,
+    start: () => startTask("album", "Preparing album loudness…"),
+    finish: finishTask,
+    onProgressLabel: setProgressLabel,
+    onToast: props.onToast,
+  });
   const loadReport = async (path: string) => {
     if (busy()) return;
-    startTask("Loading report…");
+    setImportError(null);
+    startTask("report", "Loading report…");
     try {
       const loaded = await api.loadReport(path);
       const order = loaded.files.map((f) => f.path);
-      // Targets come from the report's own paths so "Generate spectrograms"
-      // and further drops keep working, same as after a normal folder drop.
-      // The same list doubles as the display order — see `applyReport`.
-      applyReport(loaded, order, order);
-      setLoadedFromReport(true);
-      setReportPath(path);
+      imported = new Set(order);
+      batch(() => {
+        applyReport(loaded, order, order);
+        setReportPath(path);
+        setReportLoadVersion((version) => version + 1);
+      });
       props.onToast(
         `Loaded ${loaded.files.length} ${loaded.files.length === 1 ? "file" : "files"} from report.`,
       );
     } catch (e) {
-      props.onToast(String(e), "error");
+      showImportError(e);
     } finally {
-      setBusy(false);
+      await finishTask();
     }
   };
-  /// Repoint the listing at files that moved.
-  ///
-  /// Only `path` changes — every measurement in the row was made on this exact
-  /// audio and is still true of it, so re-analyzing would be a waste and would
-  /// also throw away a report the user may have loaded precisely because
-  /// re-analyzing is expensive. `file_name` is left alone too: relocation
-  /// matches on it, so it cannot have changed.
-  const relocateFiles = (
-    moves: {
-      from: string;
-      to: string;
-    }[],
-  ) => {
-    if (moves.length === 0) return;
-    const remap = new Map(moves.map((m) => [m.from, m.to]));
-    const move = (p: string) => remap.get(p) ?? p;
-    setReport((prev) =>
-      prev == null
-        ? prev
-        : { ...prev, files: prev.files.map((f) => ({ ...f, path: move(f.path) })) },
-    );
-    setTargets((prev) => prev.map(move));
-    setDisplayOrder((prev) => prev.map(move));
+  /// Relocated measurements are historical until the new files are analyzed.
+  const relocateFiles = (moves: Relocation[]) => {
+    const current = report();
+    if (!current || moves.length === 0) return;
+    const remap = new Map(moves.map(({ from, to }) => [from, to]));
+    const move = (path: string) => remap.get(path) ?? path;
+    const files = current.files.map((file) => {
+      const album_loudness = repointAlbumEvidencePaths(file.album_loudness, remap);
+      const path = move(file.path);
+      if (path !== file.path) {
+        return { ...file, path, file_name: baseName(path), album_loudness };
+      }
+      return album_loudness === file.album_loudness ? file : { ...file, album_loudness };
+    });
+    applyReport({ ...current, files }, [...new Set(targets().map(move))], displayOrder().map(move));
   };
   const generateSpectrograms = async (
     size: SpectrogramSize = "half",
     color: SpectrogramColor = "green",
   ) => {
-    if (busy() || targets().length === 0) return;
+    const paths = orderedFiles().map((file) => file.path);
+    if (busy() || paths.length === 0) return;
+    setSpectrogramReport(null);
     startTask(
+      "spectrogram",
       size === "full" ? "Rendering full-size spectrograms…" : "Rendering spectrograms…",
-      true,
-    ); // keep the table visible
+    );
     try {
-      const s = await api.generateSpectrograms(targets(), size, color);
-      if (userCancelled.current) {
-        props.onToast(`Spectrograms cancelled — ${s.rendered}/${s.total} rendered.`);
+      const s = await api.generateSpectrograms(paths, size, color);
+      const failures = s.failed ? ` (${s.failed} failed)` : "";
+      const message = s.cancelled
+        ? `Spectrograms cancelled — ${s.rendered}/${s.total} rendered${failures}.`
+        : `Rendered ${s.rendered}/${s.total} spectrograms${failures}.`;
+      if (s.errors.length > 0) {
+        setSpectrogramReport({ message, errors: s.errors, directories: s.spectrogram_dirs });
       } else {
-        props.onToast(
-          `Rendered ${s.rendered}/${s.total} spectrograms${s.failed ? ` (${s.failed} failed)` : ""}.`,
-          s.failed ? "error" : "info",
-        );
+        props.onToast(message);
       }
     } catch (e) {
-      if (userCancelled.current || String(e).includes("cancelled")) {
-        props.onToast("Spectrogram generation cancelled.");
-      } else {
-        props.onToast(String(e), "error");
-      }
+      setSpectrogramReport({
+        message: "Spectrogram generation could not finish.",
+        errors: [String(e)],
+        directories: [],
+      });
     } finally {
-      setBusy(false);
-      setCancelling(false);
+      await finishTask();
     }
   };
-  /// Remove one or more rows from the list at once (they are not deleted from
-  /// disk). Multiple removals must go through a single `applyReport` call:
-  /// calling `removeFile` in a loop reads the same stale `report` closure on
-  /// every iteration, so only the last call's result survives `setReport`,
-  /// and the display-order "fresh files" logic then mistakes the
-  /// already-removed earlier paths for newly-appeared ones and re-appends
-  /// them at the bottom instead of dropping them.
+  /// Remove rows in one update so display order and selection follow the same list.
   const removeFiles = (paths: string[]) => {
     const current = report();
     if (!current || paths.length === 0) return;
-    const toRemove = new Set(paths);
-    const files = current.files.filter((f) => !toRemove.has(f.path));
+    const files = removeRowsKeepingAlbumEvidence(current.files, new Set(paths));
     applyReport({ ...current, files, has_flac: files.some((f) => f.flac_md5 != null) }, targets());
   };
   const removeFile = (path: string) => removeFiles([path]);
-  /// Reflects a successful on-disk rename in the file list: the row at
-  /// `oldPath` becomes `newPath`/`newFileName`, in the exact same spot in
-  /// `displayOrder` — nothing else about the row changes, since renaming
-  /// doesn't touch the audio or its tags. Goes through `applyReport` (rather
-  /// than a hand-rolled `setReport`/`setDisplayOrder` pair) so
-  /// `onFilesChanged` fires with the new path already in `present`, which is
-  /// what lets `App.tsx` migrate the selection to `newPath` in the same tick
-  /// instead of it briefly reading as pruned.
+  /// Keep the renamed row in place. Apply the report in one batch so the
+  /// selection can migrate to the new path without seeing a pruned row first.
   const renameFile = (oldPath: string, newPath: string, newFileName: string) => {
     const current = report();
     if (!current) return;
-    const files = current.files.map((f) =>
-      f.path === oldPath ? { ...f, path: newPath, file_name: newFileName } : f,
+    const remap = new Map([[oldPath, newPath]]);
+    const files = current.files.map((file) => {
+      const album_loudness = repointAlbumEvidencePaths(file.album_loudness, remap);
+      if (file.path === oldPath) {
+        return { ...file, path: newPath, file_name: newFileName, album_loudness };
+      }
+      return album_loudness === file.album_loudness ? file : { ...file, album_loudness };
+    });
+    const repoint = (path: string) => remap.get(path) ?? path;
+    applyReport(
+      { ...current, files },
+      [...new Set(targets().map(repoint))],
+      displayOrder().map(repoint),
     );
-    const order = displayOrder().map((p) => (p === oldPath ? newPath : p));
-    applyReport({ ...current, files }, targets(), order);
   };
   return {
     get report() {
@@ -260,23 +243,29 @@ export function useAnalysis(props: UseAnalysisArgs) {
     get targets() {
       return targets();
     },
-    get displayOrder() {
-      return displayOrder();
-    },
     get orderedFiles() {
       return orderedFiles();
     },
     get busy() {
       return busy();
     },
+    get canCancel() {
+      return canCancel();
+    },
     get cancelling() {
       return cancelling();
     },
     get keepResultsWhileBusy() {
-      return keepResultsWhileBusy();
+      return task() === "album" || task() === "spectrogram";
+    },
+    get importError() {
+      return importError();
+    },
+    get measuringAlbum() {
+      return task() === "album";
     },
     get progressLabel() {
-      return progressLabel();
+      return cancelling() ? "Cancelling…" : progressLabel();
     },
     get progressPercent() {
       return progressPercent();
@@ -284,15 +273,21 @@ export function useAnalysis(props: UseAnalysisArgs) {
     setDisplayOrder,
     updateProgress,
     analyze,
+    measureAlbumLoudness,
     loadReport,
-    get loadedFromReport() {
-      return loadedFromReport();
+    get reportLoadVersion() {
+      return reportLoadVersion();
     },
     get reportPath() {
       return reportPath();
     },
+    isImported: (path: string) => imported.has(path),
     relocateFiles,
     generateSpectrograms,
+    get spectrogramReport() {
+      return spectrogramReport();
+    },
+    dismissSpectrogramReport: () => setSpectrogramReport(null),
     cancelTask,
     removeFile,
     renameFile,

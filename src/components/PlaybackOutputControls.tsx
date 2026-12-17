@@ -1,13 +1,11 @@
-import { PlaybackDspFeedback } from "./PlaybackDspFeedback";
-import { playbackPresets, playbackProfile, applyPlaybackProfile } from "../api";
-import { PresetLibrary, ProfileEditor, EqualizerEditor } from "@phemios/ui";
-import { Button } from "@phemios/ui";
-import { createMemo, createSignal, createEffect, on } from "solid-js";
+import { RefreshCw } from "lucide-solid";
+import { createMemo, createUniqueId } from "solid-js";
+import { formatSampleRate } from "../format";
 // Settings are desired output for the next track; the status is native evidence.
 import type { PlaybackDevice, PlaybackOutputSettings, PlaybackTransport } from "../types";
+import { IconButton } from "./IconButton";
 import "./PlaybackOutputControls.css";
 interface Props {
-  requestId?: number | null;
   settings: PlaybackOutputSettings;
   devices: PlaybackDevice[];
   loading: boolean;
@@ -18,74 +16,74 @@ interface Props {
   onRefresh: () => void;
 }
 export function PlaybackOutputControls(props: Props) {
-  const [application, setApplication] = createSignal("");
-  createEffect(
-    on(
-      () => props.requestId,
-      () => setApplication(""),
-    ),
-  );
-  const apply = async (profile: string) => {
-    const owner = props.requestId;
-    let status: "live_filters" | "next_open" = "next_open";
-    if (owner != null && props.transport?.mode === "pcm")
-      status = await applyPlaybackProfile(profile, owner);
-    if (props.requestId !== owner) throw Error("Playback owner changed during DSP application.");
-    props.onChange({ ...props.settings, profile_json: profile });
-    setApplication(
-      status === "live_filters"
-        ? "Filter transition queued. Already buffered audio plays first."
-        : "These settings take effect when playback reopens.",
-    );
+  const dop = () => props.settings.mode === "dop";
+  const pcm = () => props.settings.mode === "pcm";
+  const helpId = createUniqueId();
+  const help = () => {
+    if (dop())
+      return "DSF/DFF DSD64/128 only. DoP bypasses software volume; set the DAC level before Play.";
+    if (pcm()) return "Output changes apply at the next track start.";
+    return "Original rate/precision; DSP and software gain are disabled. Device qualification remains separate.";
+  };
+  const playbackStatus = () => {
+    if (props.opening) return "Opening audio…";
+    const transport = props.transport;
+    if (!transport) return "Stopped";
+    const verb = props.paused ? "Paused" : "Playing";
+    switch (transport.mode) {
+      case "dop":
+        return `${verb} original DSD${(transport.source_rate / 2822400) * 64} via DoP · ${formatSampleRate(transport.carrier_rate)} carrier`;
+      case "integer":
+        return `${verb} integer PCM · ${transport.source_bits} bit · ${formatSampleRate(transport.source_rate)}`;
+      case "pcm":
+        return `${verb} PCM`;
+    }
+  };
+  const playbackDetails = () => {
+    const transport = props.transport;
+    if (props.opening || !transport) return undefined;
+    const source = formatSampleRate(transport.source_rate);
+    if (transport.mode === "dop") {
+      return `Source DSD: ${source}\nDoP carrier: ${formatSampleRate(transport.carrier_rate)}\nApp resampling: No`;
+    }
+    const rate = transport.mode === "pcm" ? transport.output_rate : transport.source_rate;
+    return `Source PCM: ${source}\nOutput stream: ${formatSampleRate(rate)}\nApp resampling: ${rate === transport.source_rate ? "No" : "Yes"}`;
   };
   const missing = createMemo(
     () =>
       props.settings.device_id != null &&
       !props.devices.some((device) => device.id === props.settings.device_id),
   );
+  const selectDevice = (value: string) => {
+    const deviceId = value || null;
+    if (deviceId === props.settings.device_id) return;
+    props.onChange({ ...props.settings, device_id: deviceId, dop_compatible: false });
+  };
+  const deviceOptions = (placeholder: string) => (
+    <>
+      <option value="" selected={props.settings.device_id == null}>
+        {placeholder}
+      </option>
+      {missing() && (
+        <option value={props.settings.device_id ?? ""} selected disabled>
+          Saved DAC unavailable
+        </option>
+      )}
+      {/* Bind options too: an asynchronously replaced list must retain the saved DAC. */}
+      {props.devices.map((device) => (
+        <option value={device.id} selected={device.id === props.settings.device_id}>
+          {device.name}
+        </option>
+      ))}
+    </>
+  );
   return (
     <div class="playback-output-controls">
-      <p>
-        For album normalization, select all album tracks before Play. The frozen playback queue
-        defines the measured programme.
-      </p>
-      <p role="status">{application()}</p>
-      <PlaybackDspFeedback
-        requestId={props.requestId ?? null}
-        active={props.transport?.mode === "pcm" && !props.paused && !props.opening}
-      />
-      <PresetLibrary
-        value={props.settings.profile_json}
-        disabled={props.opening}
-        call={playbackPresets}
-        read={() => playbackProfile(props.settings.profile_json ?? null)}
-        commit={apply}
-      />
-      <EqualizerEditor
-        scope={props.settings.profile_json ?? "default"}
-        disabled={props.opening || props.loading || props.settings.mode !== "pcm"}
-        read={() => playbackProfile(props.settings.profile_json ?? null)}
-        inspect={(text, rate) => playbackProfile(text, rate)}
-        operate={(text, operation) => playbackProfile(text, null, operation)}
-        commit={apply}
-      />
-      <ProfileEditor
-        value={props.settings.profile_json}
-        disabled={props.opening}
-        read={() => playbackProfile(props.settings.profile_json ?? null)}
-        validate={(text) => playbackProfile(text)}
-        commit={apply}
-        clear={() => {
-          setApplication("These settings take effect when playback reopens.");
-          const next = { ...props.settings };
-          delete next.profile_json;
-          props.onChange(next);
-        }}
-      />
-      <label>
-        Playback output{" "}
+      <label class="playback-output-mode">
+        <span>Playback output</span>
         <select
           aria-label="Playback output"
+          title="Output changes apply at the next track start."
           value={props.settings.mode}
           onInput={(event) =>
             props.onChange({
@@ -104,105 +102,55 @@ export function PlaybackOutputControls(props: Props) {
           <option value="integer">Original integer PCM (macOS USB)</option>
         </select>
       </label>
-      {props.settings.mode === "dop" && (
-        <>
-          <label>
-            DAC{" "}
-            <select
-              aria-label="DoP DAC"
-              value={props.settings.device_id ?? ""}
+      <div class="playback-output-device">
+        {!pcm() && (
+          <>
+            <label title={help()}>
+              <span>{dop() ? "DAC" : "Integer output"}</span>
+              <select
+                aria-label={dop() ? "DoP DAC" : "Integer PCM output"}
+                aria-describedby={helpId}
+                value={props.settings.device_id ?? ""}
+                disabled={props.loading}
+                onInput={(event) => selectDevice(event.target.value)}
+              >
+                {deviceOptions(dop() ? "Select a DoP-compatible DAC" : "Select an explicit output")}
+              </select>
+            </label>
+            <IconButton
+              icon={<RefreshCw size={14} strokeWidth={1.8} aria-hidden="true" />}
+              title={props.loading ? "Reading output devices…" : "Refresh output devices"}
+              onClick={props.onRefresh}
               disabled={props.loading}
-              onInput={(event) =>
-                props.onChange({
-                  ...props.settings,
-                  device_id: event.target.value || null,
-                  dop_compatible: false,
-                })
-              }
-            >
-              <option value="" selected={props.settings.device_id == null}>
-                Select a DoP-compatible DAC
-              </option>
-              {missing() && (
-                <option value={props.settings.device_id ?? ""} selected disabled>
-                  Saved DAC unavailable
-                </option>
-              )}
-              {/* Bind options too: an asynchronously replaced list must retain the saved DAC. */}
-              {props.devices.map((device) => (
-                <option value={device.id} selected={device.id === props.settings.device_id}>
-                  {device.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Button
-            type="button"
-            class="btn"
-            onClick={props.onRefresh}
-            disabled={props.loading}
-            tone="primary"
-          >
-            {props.loading ? "Reading devices…" : "Refresh"}
-          </Button>
-          <label class="playback-output-confirm">
-            <input
-              type="checkbox"
-              checked={props.settings.dop_compatible}
-              disabled={!props.settings.device_id}
-              onInput={(event) =>
-                props.onChange({ ...props.settings, dop_compatible: event.target.checked })
-              }
             />
-            My DAC supports DoP
-          </label>
-          <span class="playback-output-note">
-            DSF/DFF DSD64/128 only. DoP bypasses software volume; set the DAC level before Play.
-          </span>
-        </>
+          </>
+        )}
+      </div>
+      {dop() && (
+        <label class="playback-output-confirm" title={`My DAC supports DoP. ${help()}`}>
+          <input
+            type="checkbox"
+            aria-label="My DAC supports DoP"
+            aria-describedby={helpId}
+            checked={props.settings.dop_compatible}
+            disabled={!props.settings.device_id}
+            onInput={(event) =>
+              props.onChange({ ...props.settings, dop_compatible: event.target.checked })
+            }
+          />
+          <span>My DAC supports DoP</span>
+        </label>
       )}
-      {props.settings.mode === "integer" && (
-        <>
-          <label>
-            Integer output{" "}
-            <select
-              aria-label="Integer PCM output"
-              value={props.settings.device_id ?? ""}
-              onInput={(e) =>
-                props.onChange({ ...props.settings, device_id: e.target.value || null })
-              }
-            >
-              <option value="">Select an explicit output</option>
-              {props.devices.map((d) => (
-                <option value={d.id}>{d.name}</option>
-              ))}
-            </select>
-          </label>
-          <Button onClick={props.onRefresh} disabled={props.loading}>
-            Refresh
-          </Button>
-          <span>
-            Original rate/precision; DSP and software gain are disabled. Device qualification
-            remains separate.
-          </span>
-        </>
-      )}
-      <span class="playback-output-status" role="status">
-        {props.opening
-          ? "Opening audio…"
-          : props.transport?.mode === "dop"
-            ? `${props.paused ? "Paused" : "Playing"} original DSD${(props.transport.source_rate / 2822400) * 64} via DoP · ${props.transport.carrier_rate / 1000} kHz carrier`
-            : props.transport?.mode === "integer"
-              ? `${props.paused ? "Paused" : "Playing"} integer PCM · ${props.transport.source_bits} bit · ${props.transport.source_rate / 1000} kHz`
-              : props.transport?.mode === "pcm"
-                ? props.paused
-                  ? "Paused PCM"
-                  : "Playing PCM"
-                : "Stopped"}
+      <span
+        class="playback-output-status"
+        role="status"
+        title={playbackDetails() ?? playbackStatus()}
+        aria-description={playbackDetails()}
+      >
+        {playbackStatus()}
       </span>
-      <span class="playback-output-note">
-        Compatible filter edits use a short transition. Gain, protection and output changes apply
-        when playback reopens.
+      <span class="playback-output-note" id={helpId} title={help()}>
+        {help()}
       </span>
     </div>
   );

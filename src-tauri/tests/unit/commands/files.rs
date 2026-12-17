@@ -11,7 +11,7 @@ fn only_the_absent_paths_come_back() {
     let as_dir = dir.path().join("now-a-folder.flac");
     std::fs::create_dir(&as_dir).expect("mkdir");
 
-    let out = missing_paths(vec![
+    let out = find_missing_paths(vec![
         here.to_string_lossy().into(),
         gone.to_string_lossy().into(),
         as_dir.to_string_lossy().into(),
@@ -23,7 +23,7 @@ fn only_the_absent_paths_come_back() {
 
 #[test]
 fn an_empty_request_is_an_empty_answer() {
-    assert!(missing_paths(Vec::new()).is_empty());
+    assert!(find_missing_paths(Vec::new()).is_empty());
 }
 #[test]
 fn relative_file_manager_arguments_cannot_be_interpreted_as_options() {
@@ -35,4 +35,30 @@ fn relative_file_manager_arguments_cannot_be_interpreted_as_options() {
     let resolved = browser_path(relative.to_str().unwrap(), "File").unwrap();
     assert!(resolved.is_absolute());
     assert_eq!(resolved, file.canonicalize().unwrap());
+}
+
+#[test]
+fn a_restored_source_is_never_repointed_to_a_different_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = dir.path().join("old");
+    let new = dir.path().join("new");
+    std::fs::create_dir(&old).unwrap();
+    std::fs::create_dir(&new).unwrap();
+    let restored = old.join("restored.flac");
+    let still_missing = old.join("missing.flac");
+    std::fs::write(&restored, b"restored original").unwrap();
+    std::fs::write(new.join("restored.flac"), b"another recording").unwrap();
+    std::fs::write(new.join("missing.flac"), b"moved audio").unwrap();
+
+    let found = tauri::async_runtime::block_on(relocate_paths(
+        vec![
+            restored.to_str().unwrap().into(),
+            still_missing.to_str().unwrap().into(),
+        ],
+        new.to_str().unwrap().into(),
+    ))
+    .unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].from, still_missing.to_str().unwrap());
+    assert_eq!(found[0].to, new.join("missing.flac").to_str().unwrap());
 }

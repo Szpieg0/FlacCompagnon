@@ -37,6 +37,38 @@ fn native_spectrogram_needs_no_ffmpeg_and_preserves_opposed_channels() {
 }
 
 #[test]
+fn spectrograms_use_the_audio_container_when_the_filename_has_a_different_extension() {
+    let dir = tempfile::tempdir().unwrap();
+    let disguised_wave = dir.path().join("wave.flac");
+    fixture(&disguised_wave);
+    let (data, info) = analyze_file(&disguised_wave, &AnalysisOptions::default(), None, &|| {
+        false
+    })
+    .unwrap();
+    assert_eq!(info.format, "WAV");
+    assert_eq!(
+        (data.signal().frames, info.channels, info.bits),
+        (4096, 2, Some(24))
+    );
+
+    let disguised_flac = dir.path().join("flac.wav");
+    std::fs::write(
+        &disguised_flac,
+        include_bytes!("../fixtures/flac-integrity/spectrogram-24-streaminfo.flac"),
+    )
+    .unwrap();
+    let (data, info) = analyze_file(&disguised_flac, &AnalysisOptions::default(), None, &|| {
+        false
+    })
+    .unwrap();
+    assert_eq!(info.format, "FLAC");
+    assert_eq!(
+        (data.signal().frames, info.channels, info.bits),
+        (1920, 1, Some(24))
+    );
+}
+
+#[test]
 fn truncated_audio_and_malformed_files_are_rejected() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("truncated.wav");
@@ -139,4 +171,22 @@ fn explicit_alac_surround_spectrograms_use_native_pcm_without_ffmpeg() {
         );
         assert_eq!(std::fs::read(&path).unwrap(), before);
     }
+}
+
+#[test]
+fn flac_with_a_later_frame_inheriting_streaminfo_depth_renders_all_frames() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("streaminfo-depth.flac");
+    let bytes = include_bytes!("../fixtures/flac-integrity/spectrogram-24-streaminfo.flac");
+    std::fs::write(&path, bytes).unwrap();
+
+    let (data, info) = analyze_file(&path, &AnalysisOptions::default(), None, &|| false).unwrap();
+    assert_eq!(
+        (info.sample_rate, info.channels, info.bits),
+        (96000, 1, Some(24))
+    );
+    assert_eq!(data.signal().frames, 1920);
+
+    std::fs::write(&path, &bytes[..bytes.len() - 3]).unwrap();
+    assert!(analyze_file(&path, &AnalysisOptions::default(), None, &|| false).is_err());
 }

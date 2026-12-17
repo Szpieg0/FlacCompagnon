@@ -20,7 +20,7 @@
 //! found on its own.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -34,15 +34,15 @@ pub struct Relocation {
 }
 
 struct Candidate<'a> {
-    path: &'a Path,
+    path: &'a str,
     parts: Vec<String>,
 }
 
 /// Match each of `missing` against the files under `root`.
 ///
-/// Only unambiguous, same-name matches are returned; a file with no candidate
-/// is simply absent from the result, and the caller reports how many were
-/// found rather than failing the whole operation. That matters for a listing
+/// Only unambiguous, same-name matches with distinct destinations are returned.
+/// A file with no candidate is absent from the result. The caller reports
+/// how many were found rather than failing the whole operation. That matters for a listing
 /// spanning several folders: pointing at one of them should fix that folder's
 /// files and leave the rest alone.
 ///
@@ -54,28 +54,39 @@ pub fn match_moved_files(missing: &[String], candidates: &[PathBuf]) -> Vec<Relo
     // Indexed by file name: the one part of a path a move cannot change.
     let mut by_name: HashMap<String, Vec<Candidate<'_>>> = HashMap::new();
     for path in candidates {
-        if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-            by_name
-                .entry(name.to_lowercase())
-                .or_default()
-                .push(Candidate {
-                    path,
-                    parts: path_parts(path),
-                });
-        }
+        let (Some(text), Some(name)) = (path.to_str(), path.file_name().and_then(|n| n.to_str()))
+        else {
+            continue;
+        };
+        by_name
+            .entry(name.to_lowercase())
+            .or_default()
+            .push(Candidate {
+                path: text,
+                parts: path_parts(path),
+            });
     }
 
+    let mut claims = HashMap::new();
     let mut out = Vec::new();
     for from in missing {
-        let old = Path::new(from);
-        let Some(name) = from.rsplit(['/', '\\']).next().filter(|s| !s.is_empty()) else {
+        // Absolute Unix paths can contain a literal backslash. Reports from
+        // Windows also need their other separator recognized on Unix.
+        let posix = from.starts_with('/');
+        let mut components = from.split(|ch| ch == '/' || (!posix && ch == '\\'));
+        let Some(name) = components.next_back().filter(|name| !name.is_empty()) else {
             continue;
         };
-        let Some(options) = by_name.get(&name.to_lowercase()) else {
+        let name = name.to_lowercase();
+        let Some(options) = by_name.get(&name) else {
             continue;
         };
-        let old_parts = path_parts(old);
-        let mut best: Option<(&Path, usize)> = None;
+        let mut old_parts: Vec<_> = components
+            .filter(|part| !part.is_empty())
+            .map(str::to_lowercase)
+            .collect();
+        old_parts.push(name);
+        let mut best: Option<(&str, usize)> = None;
         let mut tied = false;
         for candidate in options {
             let score = shared_suffix(&old_parts, &candidate.parts);
@@ -97,28 +108,25 @@ pub fn match_moved_files(missing: &[String], candidates: &[PathBuf]) -> Vec<Relo
         if tied {
             continue;
         }
-        if let Some(to) = best.to_str() {
-            // A candidate identical to the stale path is not a move. This can
-            // only happen if the file came back between the presence check and
-            // the folder being chosen, and reporting it as relocated would be
-            // a lie in the toast.
-            if to != from {
-                out.push(Relocation {
-                    from: from.clone(),
-                    to: to.to_string(),
-                });
-            }
+        // A file found at its original path has reappeared rather than moved.
+        if best != from {
+            *claims.entry(best).or_insert(0) += 1;
+            out.push(Relocation {
+                from: from.clone(),
+                to: best.to_string(),
+            });
         }
     }
+    // Two old rows cannot both describe the same file in the relocated listing.
+    out.retain(|relocation| claims.get(relocation.to.as_str()) == Some(&1));
     out
 }
 
-// Reports can come from another OS, so both separator styles are accepted;
-// case folding is cached once per candidate rather than per missing track.
+// Native candidates use the platform's own component boundaries.
 fn path_parts(path: &Path) -> Vec<String> {
-    path.to_string_lossy()
-        .split(['/', '\\'])
-        .filter(|s| !s.is_empty())
+    path.components()
+        .filter(|part| *part != Component::RootDir)
+        .filter_map(|part| part.as_os_str().to_str())
         .map(str::to_lowercase)
         .collect()
 }

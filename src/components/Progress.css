@@ -10,7 +10,6 @@
 .progress-label {
   font-size: 12.5px;
   color: var(--muted);
-  margin-bottom: 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -31,7 +30,18 @@
 }
 /* The cancel button is `.icon-btn` (IconButton, variant "close") — see
    IconButton.css. */
+.progress-cancel-album {
+  align-self: center;
+  flex: none;
+  white-space: nowrap;
+}
+.progress-cancel-album:disabled {
+  color: var(--muted);
+  cursor: default;
+  text-decoration: none;
+}
 .progress-track {
+  margin-top: 8px;
   height: 8px;
   background: var(--bg-elev2);
   border-radius: var(--radius-sm);

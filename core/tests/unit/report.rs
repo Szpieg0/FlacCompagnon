@@ -19,11 +19,15 @@ fn sample_file() -> FileAnalysis {
         duration_secs: 183.4,
         size_bytes: 32_345_678,
         bitrate_kbps: Some(1412),
+        lossy_bandwidth_checked: false,
+        lossy_bandwidth_hint: None,
         modified_unix: Some(1_700_000_000),
+        modified_subsec_nanos: None,
         detections: Detections {
             upscaling: false,
             upsampling: false,
             transcoding: false,
+            lossy: false,
             detail: "Clean.".into(),
             summary: "Clean".into(),
         },
@@ -59,6 +63,47 @@ fn sample_file() -> FileAnalysis {
         file_crc32: Some("0a1b2c3d".into()),
         error: None,
     }
+}
+
+#[test]
+fn repeated_identical_report_rows_are_read_once_in_their_original_order() {
+    let first = sample_file();
+    let mut second = sample_file();
+    second.path = "/music/b.flac".into();
+    second.file_name = "b.flac".into();
+    let report = FolderReport {
+        root: "/music".into(),
+        files: vec![first.clone(), second, first],
+        has_flac: true,
+    };
+
+    let parsed = parse_json(&build_json(&report).unwrap()).unwrap();
+
+    assert_eq!(
+        parsed
+            .files
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect::<Vec<_>>(),
+        ["/music/a.flac", "/music/b.flac"]
+    );
+}
+
+#[test]
+fn a_report_with_conflicting_rows_for_one_path_is_refused() {
+    let first = sample_file();
+    let mut other = first.clone();
+    other.integrated_lufs = Some(-16.0);
+    let report = FolderReport {
+        root: "/music".into(),
+        files: vec![first, other],
+        has_flac: true,
+    };
+
+    let error = parse_json(&build_json(&report).unwrap()).unwrap_err();
+
+    assert!(error.contains("conflicting analysis rows"), "{error}");
+    assert!(error.contains("/music/a.flac"), "{error}");
 }
 
 #[test]
@@ -143,6 +188,32 @@ fn json_ignores_invisible_floating_point_rounding_noise() {
     assert_eq!(build_json(&first).unwrap(), build_json(&second).unwrap());
     let saved = parse_json(&build_json(&first).unwrap()).unwrap();
     assert_eq!(saved.files[0].duration_secs, 126.266666667);
+}
+
+#[test]
+fn json_stabilizes_the_bandwidth_hint_cutoff() {
+    let mut file = sample_file();
+    file.codec = Some("MP3".into());
+    file.lossy_bandwidth_hint = Some(crate::analysis::lossy::BandwidthHint {
+        audio_bitrate_kbps: 320,
+        cutoff_hz: 15_500.123_456_789_1,
+    });
+    let mut report = crate::folder_report(std::path::Path::new("/music"), vec![file]);
+    let first = build_json(&report).unwrap();
+    report.files[0]
+        .lossy_bandwidth_hint
+        .as_mut()
+        .unwrap()
+        .cutoff_hz = 15_500.123_456_789_2;
+    assert_eq!(first, build_json(&report).unwrap());
+    assert_eq!(
+        parse_json(&first).unwrap().files[0]
+            .lossy_bandwidth_hint
+            .as_ref()
+            .unwrap()
+            .cutoff_hz,
+        15_500.123_456_789,
+    );
 }
 
 #[test]
@@ -735,4 +806,24 @@ fn old_decoder_rows_stay_readable_while_current_rows_keep_their_provenance() {
         1
     );
     assert!(parse_json(&current).unwrap().files[0].decoder_is_current());
+}
+
+#[test]
+fn reloading_a_legacy_lossy_row_retires_its_old_transcoding_verdict() {
+    let mut file = sample_file();
+    file.codec = Some("MP3".into());
+    file.detections.transcoding = true;
+    file.detections.summary = "Flagged".into();
+    file.lattice_score = Some(0.9);
+    let json = build_json(&crate::folder_report(
+        std::path::Path::new("/album"),
+        vec![file],
+    ))
+    .unwrap();
+    let restored = parse_json(&json).unwrap();
+    let file = &restored.files[0];
+    assert_eq!(file.detections.display_status(), "Lossy");
+    assert!(!file.detections.transcoding);
+    assert_eq!(file.lattice_score, None);
+    assert_eq!(file.detections.summary, "Not analyzed");
 }

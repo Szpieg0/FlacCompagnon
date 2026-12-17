@@ -1,31 +1,49 @@
-// Progress bar for analysis and spectrogram rendering, plus the overlay that
-// refuses drops while one is running.
+// Progress for batch work, plus the overlay that refuses concurrent drops.
 import { X } from "lucide-solid";
 import { IconButton } from "./IconButton";
 import "./Progress.css";
 export interface ProgressProps {
   label: string;
-  /// 0-100. Stays at 0 until the backend reports its first file.
-  percent: number;
-  onCancel: () => void;
+  /// 0–100 while counting files, null when the remaining work has no count.
+  percent: number | null;
+  onCancel?: () => void;
   cancelDisabled: boolean;
+  measuringAlbum?: boolean;
 }
 export function Progress(props: ProgressProps) {
   return (
     <section class="progress">
       <div class="progress-label">
-        <span id="progress-text">{props.label}</span>
-        <IconButton
-          icon={<X size={14} strokeWidth={1.8} />}
-          title="Cancel"
-          variant="close"
-          disabled={props.cancelDisabled}
-          onClick={props.onCancel}
-        />
+        {props.percent === null && !props.measuringAlbum && <span class="spinner" aria-hidden="true" />}
+        <span id="progress-text" aria-live={props.measuringAlbum ? "polite" : undefined}>
+          {props.label}
+        </span>
+        {props.onCancel && (
+          props.measuringAlbum ? (
+            <button
+              type="button"
+              class="link-btn progress-cancel-album"
+              disabled={props.cancelDisabled}
+              onClick={() => props.onCancel?.()}
+            >
+              Cancel album measurement
+            </button>
+          ) : (
+            <IconButton
+              icon={<X size={14} strokeWidth={1.8} />}
+              title="Cancel"
+              variant="close"
+              disabled={props.cancelDisabled}
+              onClick={() => props.onCancel?.()}
+            />
+          )
+        )}
       </div>
-      <div class="progress-track">
-        <div class="progress-bar" style={{ width: `${props.percent}%` }} />
-      </div>
+      {props.percent !== null && (
+        <div class="progress-track">
+          <div class="progress-bar" style={{ width: `${props.percent}%` }} />
+        </div>
+      )}
     </section>
   );
 }

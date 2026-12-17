@@ -2,7 +2,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
 use crate::args::Args;
 use flaccompagnon_core::{self as core, FileAnalysis};
@@ -10,6 +9,19 @@ use flaccompagnon_core::{self as core, FileAnalysis};
 type Group = (PathBuf, Vec<PathBuf>, Option<PathBuf>);
 
 use core::album_loudness::album_folder;
+use core::analysis::lossy::supports_bandwidth_check;
+
+/// Anchor saved reports to the scan directory, regardless of where they are read later.
+pub(crate) fn resolve_report_paths(args: &mut Args) -> Result<(), String> {
+    let absolute = |path: &Path| {
+        std::path::absolute(path).map_err(|error| format!("{}: {error}", path.display()))
+    };
+    for target in &mut args.targets {
+        *target = absolute(Path::new(target))?.to_string_lossy().into_owned();
+    }
+    args.json = args.json.as_deref().map(absolute).transpose()?;
+    Ok(())
+}
 
 pub(crate) fn groups(paths: &[PathBuf], args: &Args) -> Vec<Group> {
     if args.json_layout.is_none() {
@@ -53,28 +65,30 @@ pub(crate) fn matches(file: &FileAnalysis, path: &Path) -> bool {
     let Ok(metadata) = path.metadata() else {
         return false;
     };
-    let modified = metadata
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .and_then(|t| i64::try_from(t.as_secs()).ok());
-    same && file.size_bytes == metadata.len()
-        && file.modified_unix.is_some()
-        && file.modified_unix == modified
+    same && core::matches_source_metadata(
+        &metadata,
+        file.size_bytes,
+        file.modified_unix.zip(file.modified_subsec_nanos),
+    )
 }
 
 pub(crate) fn matches_requested(file: &FileAnalysis, path: &Path, args: &Args) -> bool {
-    if !matches(file, path)
-        || !file.decoder_is_current()
-        || !file.covers_selection(args.selection())
+    let selection = args.selection();
+    if !matches(file, path) || !file.decoder_is_current() || !file.covers_selection(selection) {
+        return false;
+    }
+    if selection.enabled(core::AnalysisKind::Spectrum)
+        && supports_bandwidth_check(file.codec.as_deref())
+        && !file.lossy_bandwidth_checked
+        && file.lossy_bandwidth_hint.is_none()
     {
         return false;
     }
     let requires_md5 = args.verify_flac_md5
-        && args.selection().enabled(core::AnalysisKind::FlacMd5)
-        && path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("flac"));
+        && selection.enabled(core::AnalysisKind::FlacMd5)
+        && (file.flac_md5.is_some()
+            || file.codec.as_deref() == Some("FLAC")
+            || file.format.eq_ignore_ascii_case("flac"));
     !requires_md5
         || matches!(
             file.flac_md5,

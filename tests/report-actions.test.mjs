@@ -17,7 +17,7 @@ const actual = await loadSolid(
             loader: "js",
             contents:
               path === "../api"
-                ? "export const relocatePaths = (...args) => globalThis.__reportNative.relocatePaths(...args); export const saveReportJson = async () => {};"
+                ? "export const relocatePaths = (...args) => globalThis.__reportNative.relocatePaths(...args);"
                 : "export const open = (...args) => globalThis.__reportNative.open(...args);",
           }));
         },
@@ -34,9 +34,11 @@ const deferred = () => {
   });
   return { promise, resolve, reject };
 };
-function fixture() {
+function fixture(additionalPaths = [], guardTagDraft = (run) => run()) {
   const calls = [];
-  let report = { files: [{ path: "/old/song.flac" }] };
+  let busy = false;
+  const missing = new Set(["/old/song.flac"]);
+  let report = { files: ["/old/song.flac", ...additionalPaths].map((path) => ({ path })) };
   const replace = () => {
     report = { files: [{ path: "/old/song.flac" }] };
   };
@@ -50,15 +52,55 @@ function fixture() {
         },
         reportPath: "/report.json",
         relocateFiles: (moves) => calls.push(["apply", moves]),
+        analyze: async (paths) => calls.push(["analyze", paths]),
       },
-      presence: { missing: new Set(["/old/song.flac"]), refresh: () => calls.push(["refresh"]) },
+      busy: () => busy,
+      presence: { missing, refresh: () => calls.push(["refresh"]) },
       cache: { invalidate: (paths) => calls.push(["invalidate", paths]) },
       selection: { clearSelection: () => calls.push(["clear"]) },
       toastState: { showToast: (...args) => calls.push(["toast", ...args]) },
+      guardTagDraft,
     });
   });
-  return { actions, calls, replace, dispose };
+  return { actions, calls, replace, dispose, missing, startImport: () => (busy = true) };
 }
+test("a folder picker failure leaves the list intact and tells the user", async () => {
+  const f = fixture();
+  globalThis.__reportNative = {
+    open: async () => { throw new Error("picker unavailable"); },
+  };
+  try {
+    await f.actions.pickFolder();
+    assert.deepEqual(f.calls, [["toast", "Unable to open the folder picker. Error: picker unavailable", "error"]]);
+  } finally {
+    f.dispose();
+  }
+});
+
+test("an older folder picker result cannot add files after a newer picker or report", async () => {
+  const older = deferred();
+  const newer = deferred();
+  const retired = deferred();
+  const dialogs = [older, newer, retired];
+  const f = fixture();
+  globalThis.__reportNative = { open: () => dialogs.shift().promise };
+  try {
+    const first = f.actions.pickFolder();
+    const second = f.actions.pickFolder();
+    older.resolve("/older");
+    newer.resolve("/chosen");
+    await Promise.all([first, second]);
+
+    const pending = f.actions.pickFolder();
+    f.replace();
+    retired.resolve("/different-report");
+    await pending;
+    assert.deepEqual(f.calls, [["analyze", ["/chosen"]]]);
+  } finally {
+    f.dispose();
+  }
+});
+
 test("a retired report cannot submit a pending relocation dialog", async () => {
   const dialog = deferred();
   const f = fixture();
@@ -133,6 +175,41 @@ test("a current relocation updates its selected report and refreshes its paths",
   }
 });
 
+test("relocation never repoints a missing row at another row's path", async () => {
+  const destination = "/new/song.flac";
+  const f = fixture([destination]);
+  globalThis.__reportNative = {
+    open: async () => "/new",
+    relocatePaths: async () => [{ from: "/old/song.flac", to: destination }],
+  };
+  try {
+    await f.actions.relocateMissing();
+    assert.deepEqual(f.calls, [["toast", "No unambiguous matches under that folder.", "error"]]);
+  } finally {
+    f.dispose();
+  }
+});
+
+test("relocation waiting on a tag draft cannot update a replacement report", async () => {
+  let confirm;
+  const f = fixture([], (run) => {
+    confirm = run;
+  });
+  globalThis.__reportNative = {
+    open: async () => "/new",
+    relocatePaths: async () => [{ from: "/old/song.flac", to: "/new/song.flac" }],
+  };
+  try {
+    await f.actions.relocateMissing();
+    assert.deepEqual(f.calls, []);
+    f.replace();
+    confirm();
+    assert.deepEqual(f.calls, []);
+  } finally {
+    f.dispose();
+  }
+});
+
 test("only the latest relocation dialog can change an unchanged report", async () => {
   const dialogs = [deferred(), deferred()];
   const f = fixture();
@@ -169,6 +246,47 @@ test("a current dialog failure is reported without changing its report", async (
   try {
     await f.actions.relocateMissing();
     assert.deepEqual(f.calls, [["toast", "Error: dialog unavailable", "error"]]);
+  } finally {
+    f.dispose();
+  }
+});
+
+test("relocation rechecks presence after an unsaved tag confirmation", async () => {
+  let confirm;
+  const f = fixture([], (run) => (confirm = run));
+  globalThis.__reportNative = {
+    open: async () => "/new",
+    relocatePaths: async () => [{ from: "/old/song.flac", to: "/new/song.flac" }],
+  };
+  try {
+    await f.actions.relocateMissing();
+    assert.ok(confirm);
+    f.missing.clear();
+    confirm();
+    assert.equal(f.calls.some(([kind]) => kind === "apply"), false);
+  } finally {
+    f.dispose();
+  }
+});
+
+test("a relocation lookup cannot change the listing while a new import owns it", async () => {
+  const started = deferred();
+  const lookup = deferred();
+  const f = fixture();
+  globalThis.__reportNative = {
+    open: async () => "/new",
+    relocatePaths: () => {
+      started.resolve();
+      return lookup.promise;
+    },
+  };
+  try {
+    const pending = f.actions.relocateMissing();
+    await started.promise;
+    f.startImport();
+    lookup.resolve([{ from: "/old/song.flac", to: "/new/song.flac" }]);
+    await pending;
+    assert.deepEqual(f.calls, []);
   } finally {
     f.dispose();
   }

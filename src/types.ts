@@ -1,5 +1,30 @@
 // Types mirroring the Rust `serde` payloads exchanged with the Tauri backend.
 
+export type InspectionEnvelope = { min: number[]; max: number[]; rms: number[] };
+export type InspectionLoudnessPoint = {
+  time: number;
+  momentary: number | null;
+  shortTerm: number | null;
+};
+export interface InspectionPeaks {
+  clips: { start: number; channel: number; end?: number }[];
+  count: number;
+  peak: number;
+  truePeak: number;
+  time: number;
+  channel: number;
+}
+export interface InspectionOverview {
+  sampleRate: number;
+  numberOfChannels: number;
+  duration: number;
+  digest: string;
+  crc: string;
+  overview: InspectionEnvelope;
+  peaks: InspectionPeaks;
+}
+export type InspectionTransform = import("./inspection/model").AnalysisRequest;
+
 export interface Detections {
   upscaling: boolean;
   upsampling: boolean;
@@ -9,11 +34,19 @@ export interface Detections {
   // look like, so it accused a whole genre. Transcoding is now decided only
   // by the codec-lattice detectors, which either find the lattice or don't.
   transcoding: boolean;
+  lossy?: boolean;
   detail: string;
   // "Clean" (no finding), "Flagged", or "Not analyzed" for an empty record.
   // Unavailable checks are explained in detail rather than a third verdict.
   summary: string;
 }
+
+export interface LossyBandwidthHint {
+  audio_bitrate_kbps: number;
+  cutoff_hz: number;
+}
+
+export type LossyFilter = "all" | "lossy" | "bandwidth";
 
 export interface ClippingInfo {
   clipped_samples: number;
@@ -126,8 +159,11 @@ export interface FileAnalysis {
   // Average bitrate in kbps (`size_bytes * 8 / duration_secs`) — `null` when
   // the duration isn't known.
   bitrate_kbps: number | null;
+  lossy_bandwidth_checked?: boolean;
+  lossy_bandwidth_hint?: LossyBandwidthHint | null;
   // Filesystem modification time, Unix seconds — `null` if unreadable.
   modified_unix: number | null;
+  modified_subsec_nanos?: number | null;
   detections: Detections;
   cutoff_hz: number | null;
   cutoff_ratio: number | null;
@@ -176,16 +212,41 @@ export interface FolderReport {
   has_flac: boolean;
 }
 
+export type ProgressTask = "analysis" | "spectrogram";
+
 export interface Progress {
   current: number;
   total: number;
   file: string;
 }
 
+export type AlbumUpdates = Record<string, unknown>;
+
+export interface AnalysisBatch {
+  report: FolderReport;
+  album_updates: AlbumUpdates;
+  skipped: number;
+  cancelled: boolean;
+}
+
+export interface AlbumProgress {
+  position: number;
+  total: number;
+  album: string;
+}
+
+export interface AlbumBatch {
+  album_updates: AlbumUpdates;
+  measured: number;
+  errors: string[];
+  cancelled: boolean;
+}
+
 export interface SpectroSummary {
   total: number;
   rendered: number;
   failed: number;
+  cancelled: boolean;
   spectrogram_dirs: string[];
   errors: string[];
 }
@@ -449,7 +510,7 @@ export interface PlaybackDevice {
   name: string;
 }
 export type PlaybackTransport =
-  | { mode: "pcm" }
+  | { mode: "pcm"; source_rate: number; output_rate: number }
   | {
       mode: "integer";
       source_rate: number;

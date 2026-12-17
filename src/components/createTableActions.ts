@@ -1,6 +1,5 @@
 import { batch, type Accessor } from "solid-js";
 import type { MutableRef } from "../handles";
-import type { GlobalShortcutOptions } from "./globalShortcut";
 import type { useAnalysis } from "./useAnalysis";
 import { useGlobalShortcut } from "./useGlobalShortcut";
 import type { usePlayback } from "./usePlayback";
@@ -11,11 +10,13 @@ interface ShortcutOptions {
   playback: ReturnType<typeof usePlayback>;
   selection: ReturnType<typeof useSelection>;
   displayedPaths: Accessor<string[]>;
-  shortcutOptions: Accessor<GlobalShortcutOptions>;
+  busy: Accessor<boolean>;
+  canSelect: Accessor<boolean>;
   resultsTableRef: MutableRef<TableScrollHandle | null>;
-  guardedSelectRow: (path: string, event: SelectionModifiers) => void;
+  guardedSelectRow: (path: string, event: SelectionModifiers, onSelected?: () => void) => void;
   guardedSelectAll: () => void;
   guardedDeselectAll: () => void;
+  guardTagDraft: (run: () => void, discards?: boolean) => void;
   resetSearch: () => void;
 }
 /** TableActions retains the existing native interaction contract. */
@@ -24,26 +25,29 @@ export function createTableActions({
   playback,
   selection,
   displayedPaths,
-  shortcutOptions,
+  busy,
+  canSelect,
   resultsTableRef,
   guardedSelectRow,
   guardedSelectAll,
   guardedDeselectAll,
+  guardTagDraft,
   resetSearch,
 }: ShortcutOptions) {
   const deleteSelected = () => {
     const paths = selection.selectedPaths;
-    if (paths.length === 0) return;
-    paths.forEach((path) => playback.stopIfPlaying(path));
-    // One call for every path, not a loop of single removals: `removeFile`
-    // in a loop would read the same stale report on each iteration and lose
-    // all but the last removal (see `removeFiles`'s doc comment).
-    batch(() => {
-      analysis.removeFiles(paths);
-      selection.clearSelection();
+    if (busy() || paths.length === 0) return;
+    guardTagDraft(() => {
+      if (busy()) return;
+      paths.forEach((path) => playback.stopIfPlaying(path));
+      batch(() => {
+        analysis.removeFiles(paths);
+        selection.clearSelection();
+      });
     });
   };
   const reset = () => {
+    if (busy()) return;
     if (selection.selectedPaths.length > 0) {
       deleteSelected();
       return;
@@ -53,13 +57,17 @@ export function createTableActions({
     resetSearch();
   };
   const deleteRow = (path: string, isSelected: boolean) => {
+    if (busy()) return;
     // If the row is part of a multi-selection, delete all selected rows.
     // Otherwise, delete only this row.
     if (isSelected && selection.selectedPaths.length > 1) {
       deleteSelected();
     } else {
-      playback.stopIfPlaying(path);
-      analysis.removeFile(path);
+      guardTagDraft(() => {
+        if (busy()) return;
+        playback.stopIfPlaying(path);
+        analysis.removeFile(path);
+      }, isSelected);
     }
   };
   // DEL (or Backspace on Mac) removes all selected rows.
@@ -70,7 +78,7 @@ export function createTableActions({
       ev.preventDefault();
       deleteSelected();
     },
-    () => shortcutOptions(),
+    () => ({ enabled: !busy() }),
   );
   // Up/Down move the selection one row through the *displayed* order, so the
   // keyboard follows the search filter and any manual drag-reorder rather
@@ -101,15 +109,13 @@ export function createTableActions({
       // Already at the end of the list: nothing to move to, and re-selecting
       // the same row would collapse a Shift-extended selection back to one.
       if (path == null || path === selection.cursor) return;
-      guardedSelectRow(path, {
-        shiftKey: ev.shiftKey,
-        metaKey: false,
-        ctrlKey: false,
-      });
-      // Offscreen rows need not have a DOM node: the table knows their offsets.
-      resultsTableRef.current?.scrollToPath(path);
+      guardedSelectRow(
+        path,
+        { shiftKey: ev.shiftKey, metaKey: false, ctrlKey: false },
+        () => resultsTableRef.current?.scrollToPath(path),
+      );
     },
-    () => shortcutOptions(),
+    () => ({ enabled: canSelect() }),
   );
   // Ctrl/Cmd+A selects every track; Ctrl/Cmd+Shift+A — there's no single
   // conventional shortcut for "deselect all", but Shift reversing a
@@ -126,7 +132,7 @@ export function createTableActions({
       if (ev.shiftKey) guardedDeselectAll();
       else guardedSelectAll();
     },
-    () => shortcutOptions(),
+    () => ({ enabled: canSelect() }),
   );
   return { deleteRow, reset };
 }

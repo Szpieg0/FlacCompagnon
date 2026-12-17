@@ -1,6 +1,6 @@
 # Shared preview playback
 
-The preview player uses the catalogue-independent `aede-audio` crate maintained in Aède, which reuses `aede-dsp` for required rate/channel adaptation. PCM is the default. Explicit DoP output reuses the shared dedicated CoreAudio, WASAPI exclusive and ALSA hardware backends for admitted DSF/DFF DSD64/128 mono/stereo. The preview has no Aède account, server, catalogue or listening history. Ordinary PCM normalization and EQ use the shared DSP profile; original integer and DoP routes bypass those treatments. Software transport is not physical DAC bit-identity certification. The analysis decoder and original-integer measurements remain independent of device playback.
+The preview player uses the catalogue-independent `aede-audio` crate maintained in Aède, which reuses `aede-dsp` for required rate/channel adaptation. PCM is the default. Explicit DoP output reuses the shared dedicated CoreAudio, WASAPI exclusive and ALSA hardware backends for admitted DSF/DFF DSD64/128 mono/stereo. The preview has no Aède account, server, catalogue or listening history. The desktop footer exposes transport, volume and output routing. It opens ordinary PCM preview with the default profile and retains previously saved profile data for compatibility. Software transport is not physical DAC bit-identity certification. The analysis decoder and original-integer measurements remain independent of device playback.
 
 `core::decode::PcmStreamDecoder` remains a compatibility adapter over the shared progressive decoder. Ordinary analysis/CLI use enables decoding only, without the device or DSP dependencies. The whole-file PCM helper remains for explicit conversion/analysis workflows; preview playback never uses it.
 
@@ -149,6 +149,8 @@ The immutable source anchor now includes the existing native DST and SACD reader
 Speex was withdrawn from the shared native reader before this alignment. `.spx` files are no longer advertised or admitted here; retained fixtures exercise explicit refusal rather than a fabricated successful analysis. Bundled native notices match the selected shared source.
 
 ## Shared DSP preview profiles
+
+The profile integration below describes the earlier player. The current FlacCompagnon toolbar sends only the selected audio output settings. Album measurements remain available in saved analysis reports.
 
 The reviewed shared source is the immutable Aède revision recorded in the root Cargo manifest and lockfile. These commits are local until explicitly pushed; rebuilding uses the retained source rather than silently selecting a newer release.
 

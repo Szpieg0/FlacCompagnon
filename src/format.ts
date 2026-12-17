@@ -5,7 +5,20 @@
 // Components render that markup now, and JSX escapes interpolated values
 // itself, so that whole class of mistake is gone along with the helper.
 
-import type { CoverArt, Detections, FileAnalysis, FlacMd5Status, TagSet } from "./types";
+import type {
+  CoverArt,
+  Detections,
+  FileAnalysis,
+  FlacMd5Status,
+  LossyBandwidthHint,
+  TagSet,
+} from "./types";
+
+export function formatSampleRate(rate: number): string {
+  if (rate >= 1_000_000) return `${rate / 1_000_000} MHz`;
+  if (rate >= 1000) return `${rate / 1000} kHz`;
+  return `${rate} Hz`;
+}
 
 /// Audio extensions, stripped when suggesting a file name from a dropped
 /// file and used by [`isAudioPath`]. Mirrors `SUPPORTED_EXTENSIONS` in
@@ -271,20 +284,28 @@ export function discontinuityCount(summary: { count: number } | null | undefined
   return summary ? String(summary.count) : "—";
 }
 
+export function pathSeparator(path: string): "/" | "\\" {
+  return !path.startsWith("/") && path.includes("\\") ? "\\" : "/";
+}
+
+function pathParts(path: string): string[] {
+  return path.startsWith("/") ? path.split("/") : path.split(/[\\/]/);
+}
+
 /// The deepest folder containing every one of `paths`. With a single folder of
 /// files this is that folder; across several folders it is their common
 /// ancestor. Recomputed as files are added.
 export function commonDir(paths: string[]): string {
   if (paths.length === 0) return "";
-  const sep = paths[0].includes("\\") ? "\\" : "/";
-  const dirs = paths.map((p) => p.split(/[\\/]/).slice(0, -1)); // drop the filename
+  const sep = pathSeparator(paths[0]);
+  const dirs = paths.map((path) => pathParts(path).slice(0, -1));
   let common = dirs[0];
   for (const d of dirs.slice(1)) {
     let i = 0;
     while (i < common.length && i < d.length && common[i] === d[i]) i++;
     common = common.slice(0, i);
   }
-  return common.join(sep) || sep;
+  return common.length ? common.join(sep) || sep : "";
 }
 
 /// A path's final component (file or folder name), the same split
@@ -292,7 +313,7 @@ export function commonDir(paths: string[]): string {
 /// centralized here now that the conversion panel's imported-items list needs
 /// the same thing for a whole path, not just its extension.
 export function baseName(path: string): string {
-  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+  return pathParts(path).filter(Boolean).pop() ?? path;
 }
 
 /// Splits a file name into its editable stem and its extension (dot
@@ -312,7 +333,7 @@ export function splitStem(fileName: string): { stem: string; ext: string } {
 }
 
 function nameFrom(path: string, fallback: string): string {
-  const segments = path.split(/[\\/]/).filter(Boolean);
+  const segments = pathParts(path).filter(Boolean);
   let name = segments.length ? segments[segments.length - 1] : fallback;
   const m = name.match(/\.([A-Za-z0-9]+)$/);
   if (m && AUDIO_EXTS.includes(m[1].toLowerCase())) {
@@ -349,12 +370,17 @@ export function playlistNameFrom(
 
 /** Shared detection labels for the table, sorting and search. */
 export function detectionLabels(d: Detections): string[] {
+  if (d.lossy) return ["Lossy"];
   const tags: string[] = [];
   if (d.upscaling) tags.push("Upscaled");
   if (d.upsampling) tags.push("Upsampled");
   if (d.transcoding) tags.push("Transcoded");
   if (tags.length === 0) tags.push(d.summary === "Clean" ? "Clean" : "—");
   return tags;
+}
+
+export function bandwidthHintText(hint: LossyBandwidthHint): string {
+  return `${hint.audio_bitrate_kbps} kbps audio, with an effective cutoff around ${(hint.cutoff_hz / 1000).toFixed(1)} kHz.`;
 }
 
 function md5SearchWords(m: FlacMd5Status | null): string {
@@ -398,13 +424,14 @@ function tagSearchFields(tag: TagSet | null | undefined): string[] {
 }
 
 // Reports saved before selective execution contain every analysis.
-export function analysisWasRun(file: FileAnalysis, name: string): boolean {
-  return file.analyses_run == null || file.analyses_run.includes(name);
+export function analysisWasRun(file: Pick<FileAnalysis, "analyses_run">, name: string): boolean {
+  const checks = file.analyses_run;
+  return checks == null || (Array.isArray(checks) && checks.includes(name));
 }
 
 /// Searchable row values and embedded tags, kept as individual fields. A row
 /// is searchable by its analysis data while its tags load, then by both.
-export function fileSearchFields(f: FileAnalysis, tag?: TagSet | null): string[] {
+export function fileSearchFields(f: FileAnalysis, tag?: TagSet | null, albumLufs?: number): string[] {
   const dc = dcOffsetMagnitude(f.dc_offset);
   const localPhase = localPhaseMinimum(f.local_phase, "local");
   const bandPhase = localPhaseMinimum(f.local_phase, "bands");
@@ -413,6 +440,7 @@ export function fileSearchFields(f: FileAnalysis, tag?: TagSet | null): string[]
   const parts = [
     f.file_name,
     f.format,
+    f.codec ?? "",
     f.ext_mismatch ? "extension mismatch" : "",
     f.declared_bits != null ? `${f.declared_bits}-bit` : "float",
     f.real_bit_depth != null ? `${f.real_bit_depth}-bit real` : "",
@@ -445,11 +473,13 @@ export function fileSearchFields(f: FileAnalysis, tag?: TagSet | null): string[]
     f.integrated_lufs != null && Number.isFinite(f.integrated_lufs)
       ? `${f.integrated_lufs.toFixed(1)} lufs loudness`
       : "",
+    albumLufs == null ? "" : `${albumLufs.toFixed(1)} album lufs loudness`,
     f.loudness_range_lu != null && Number.isFinite(f.loudness_range_lu)
       ? `${f.loudness_range_lu.toFixed(1)} lu lra loudness range`
       : "",
     detectionLabels(f.detections).join(" ").toLowerCase(),
     f.detections.detail,
+    f.lossy_bandwidth_hint ? `bandwidth hint ${bandwidthHintText(f.lossy_bandwidth_hint)}` : "",
     f.badge ?? "",
     md5SearchWords(f.flac_md5),
     // The whole-file fingerprints, so pasting a CRC32 from an .sfv (or an

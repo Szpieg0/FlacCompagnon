@@ -2,6 +2,15 @@
 use super::session::Session;
 use super::*;
 use crate::media_controls::{self, State};
+fn publish_transport(app: &AppHandle, owner: u64, transport: Transport) {
+    let _ = app.emit(
+        "playback://started",
+        Started {
+            request_id: owner,
+            transport,
+        },
+    );
+}
 fn close(current: &mut Option<(Session, u64)>) -> Result<(), String> {
     match current.take() {
         Some((player, _)) => player.close(),
@@ -123,9 +132,19 @@ pub(super) fn audio_thread(rx: mpsc::Receiver<Cmd>, app: AppHandle) {
                 Ok(())
             }),
             Ok(Cmd::Seek(owner, seconds)) => control(&mut current, &app, owner, |p| {
-                p.seek(seconds, || REQUEST_SEQ.admit(owner))
+                p.seek(seconds, || REQUEST_SEQ.admit(owner))?;
+                // PCM seek reopens the stream and can negotiate a different device rate.
+                if matches!(p, Session::Pcm { .. }) && REQUEST_SEQ.is_current(owner) {
+                    publish_transport(&app, owner, p.transport());
+                }
+                Ok(())
             }),
-            Ok(Cmd::Play(path, options, id)) => {
+            Ok(Cmd::Play {
+                path,
+                options,
+                start_seconds,
+                id,
+            }) => {
                 if !REQUEST_SEQ.is_current(id) {
                     continue;
                 }
@@ -134,24 +153,25 @@ pub(super) fn audio_thread(rx: mpsc::Receiver<Cmd>, app: AppHandle) {
                         return Err(error);
                     }
                     close(&mut current)?;
-                    let player = Session::open(&path, &options, &mut measurements, move || {
+                    let mut player =
+                        Session::open(&path, &options, &mut measurements, move || {
+                            REQUEST_SEQ.admit(id)
+                        })?;
+                    // Set the cue before publishing and resuming the PCM/DoP transport.
+                    let positioned = (|| {
+                        if start_seconds > 0.0 {
+                            player.seek(start_seconds, || REQUEST_SEQ.admit(id))?;
+                        }
                         REQUEST_SEQ.admit(id)
-                    })?;
-                    if let Err(message) = REQUEST_SEQ.admit(id) {
+                    })();
+                    if let Err(message) = positioned {
                         if let Err(error) = player.close() {
                             warning(&app, id, error);
                         }
                         return Err(message);
                     }
                     player.apply_mute();
-                    let transport = player.transport();
-                    let _ = app.emit(
-                        "playback://started",
-                        Started {
-                            request_id: id,
-                            transport,
-                        },
-                    );
+                    publish_transport(&app, id, player.transport());
                     player.resume();
                     media_controls::publish(
                         &app,

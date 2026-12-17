@@ -84,6 +84,92 @@ fn flac_md5_only_distinguishes_unsigned_audio_from_malformed_files() {
 }
 
 #[test]
+fn a_wave_with_a_flac_extension_is_not_reported_as_a_flac_integrity_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let track = dir.path().join("mislabelled.flac");
+    let destination = dir.path().join("report.json");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 44_100,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(&track, spec).unwrap();
+    for _ in 0..4410 {
+        writer.write_sample(0i16).unwrap();
+    }
+    writer.finalize().unwrap();
+
+    let result = check(&track, true);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&result.stdout).trim(),
+        "FLAC MD5: N/A"
+    );
+
+    let result = Command::new(env!("CARGO_BIN_EXE_flaccompagnon"))
+        .arg("--json")
+        .arg(&destination)
+        .arg(&track)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let report = flaccompagnon_core::report::read_json(&destination).unwrap();
+    let file = &report.files[0];
+    assert!(file.ext_mismatch);
+    assert_eq!(file.format, "WAV");
+    assert!(file.error.is_none());
+    assert!(file.flac_md5.is_none());
+}
+
+#[test]
+fn a_retained_flac_integrity_error_fails_even_with_other_valid_measurements() {
+    use flaccompagnon_core::{
+        report::{read_json, write_json},
+        FlacMd5Status,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let track = dir.path().join("track.flac");
+    let destination = dir.path().join("report.json");
+    std::fs::write(&track, flac_fixture()).unwrap();
+    let scan = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_flaccompagnon"))
+            .args(args)
+            .arg("--json")
+            .arg(&destination)
+            .arg(&track)
+            .output()
+            .unwrap()
+    };
+    assert!(scan(&["--force"]).status.success());
+
+    // A report can retain usable PCM measurements after a separate check
+    // fails. Reusing the report without re-verifying MD5 must still flag it.
+    let mut report = read_json(&destination).unwrap();
+    assert!(report.files[0].error.is_none());
+    report.files[0].flac_md5 = Some(FlacMd5Status::Error("integrity read failed".into()));
+    write_json(&destination, &report).unwrap();
+
+    let result = scan(&["--no-flac-md5"]);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains("Reusing "), "{stderr}");
+    assert_eq!(result.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("FLAC MD5 check error: integrity read failed"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn requesting_json_produces_a_complete_analysis_report() {
     let dir = tempfile::tempdir().expect("temporary directory");
     let path = dir.path().join("track.flac");
@@ -222,6 +308,48 @@ fn ogg_and_32_bit_flac_integrity_is_verified_in_partial_cli_analyses() {
             );
         }
     }
+}
+
+#[test]
+fn full_scan_verifies_ogg_flac_previously_saved_without_md5_verification() {
+    use flaccompagnon_core::{report::read_json, FlacMd5Status};
+
+    let dir = tempfile::tempdir().unwrap();
+    let track = dir.path().join("track.oga");
+    let report = dir.path().join("album.json");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../core/tests/fixtures/flac-integrity/playback-ogg-flac.oga"),
+        &track,
+    )
+    .unwrap();
+    let scan = |extra: &[&str]| {
+        let result = Command::new(env!("CARGO_BIN_EXE_flaccompagnon"))
+            .args(extra)
+            .arg("--json")
+            .arg(&report)
+            .arg(&track)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        result
+    };
+
+    scan(&["--no-flac-md5"]);
+    assert_eq!(
+        read_json(&report).unwrap().files[0].flac_md5,
+        Some(FlacMd5Status::Present)
+    );
+    scan(&[]);
+    assert_eq!(
+        read_json(&report).unwrap().files[0].flac_md5,
+        Some(FlacMd5Status::Match)
+    );
+    assert!(String::from_utf8_lossy(&scan(&[]).stderr).contains("Reusing "));
 }
 
 #[test]

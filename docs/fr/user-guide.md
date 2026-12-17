@@ -8,47 +8,73 @@ Vous pouvez déposer un fichier audio ou un dossier entier. Les sous-dossiers so
 
 L’analyse ne modifie jamais vos fichiers. Les écritures sur le disque demandent une action claire de votre part : enregistrer des tags ou une image, renommer ou renuméroter une piste, convertir, générer des spectrogrammes ou enregistrer un rapport.
 
-WavPack (`.wv`), Musepack (`.mpc`, `.mp+`, `.mpp`), Ogg Speex (`.spx`) et les profils APE admis peuvent aussi être importés, lus et mesurés sans FFmpeg. Les mesures du signal et les spectrogrammes utilisent le PCM décodé. La profondeur entière effective, le verdict global d’authenticité et le MD5 audio FLAC sont indisponibles pour ces profils et affichés par un tiret ; les empreintes MD5/CRC32 du fichier identifient toujours ses octets d’origine. Toutes les variantes de ces codecs ne sont pas prises en charge.
+WavPack (`.wv`), Musepack (`.mpc`, `.mp+`, `.mpp`) et les profils APE admis peuvent aussi être importés, lus et mesurés sans FFmpeg. Les mesures du signal et les spectrogrammes utilisent le PCM décodé. La profondeur entière effective, le verdict global d’authenticité et le MD5 audio FLAC sont indisponibles pour ces profils et affichés par un tiret ; les empreintes MD5/CRC32 du fichier identifient toujours ses octets d’origine. Toutes les variantes de ces codecs ne sont pas prises en charge.
 
 ## Analyser des fichiers par glisser-déposer
 
 1. Ouvrez FlacCompagnon.
 2. Glissez un dossier ou des fichiers audio sur la grande zone centrale.
-3. Attendez la fin de l’analyse. La liste indique les fichiers, leurs caractéristiques et les résultats utiles.
+3. Les pistes et leurs résultats, dont les LUFS intégrés par piste, apparaissent à la fin de l’analyse. En cas d’échec de l’import, le motif s’affiche et les résultats précédents restent dans la liste.
 
 Le bouton **Add titles…** permet aussi de choisir un dossier dans le sélecteur de fichiers. C’est pratique si vous préférez ne pas utiliser le glisser-déposer.
+
+Cliquez sur **Cancel** pour interrompre une analyse, y compris pendant le parcours des dossiers. Les résultats déjà terminés sont conservés. Ajoutez de nouveau le même dossier pour analyser les pistes restantes, nouvelles ou modifiées. FlacCompagnon réutilise un résultat si la taille du fichier et son horodatage complet correspondent. Un ancien rapport qui ne conserve que les secondes reste lisible et ses pistes sont réanalysées à leur ajout. Pour forcer une nouvelle analyse, retirez d’abord la ligne de la piste. Si un fichier change pendant son analyse, la ligne signale la modification. Ajoutez de nouveau le fichier une fois la modification terminée.
 
 Chaque ligne représente une piste. Les colonnes visibles décrivent par exemple le format, la fréquence d’échantillonnage, le nombre de bits, une éventuelle détection et les mesures de niveau. Un résultat attire votre attention sur une caractéristique mesurée ; il ne remplace pas l’écoute.
 
 > **Repère à l’écran :** utilisez la petite loupe d’une ligne pour retrouver le fichier dans le Finder ou l’Explorateur. Le bouton de lecture voisin lance directement cette piste.
 
-Pour renommer une piste, sélectionnez sa ligne, puis cliquez à nouveau sur son nom. **Enter** applique le nouveau nom en conservant l’extension ; **Escape** annule. Le renommage ne remplace jamais un fichier de destination existant.
+Pour renommer une piste, sélectionnez sa ligne, puis cliquez à nouveau sur son nom. **Enter** applique le nouveau nom en conservant l’extension ; **Escape** annule. Le renommage ne remplace jamais un fichier de destination existant. Les mesures audio, y compris le niveau sonore de l’album dans les exports, restent associées à la piste renommée. Attendez la fin du renommage avant d’ajouter d’autres fichiers.
+
+Le bouton corbeille de la barre d’outils retire les pistes sélectionnées de la liste. Si aucune piste n’est sélectionnée, il vide la liste. Les fichiers restent sur le disque. FlacCompagnon demande confirmation avant d’abandonner des tags non enregistrés lors du retrait de pistes sélectionnées ou du remplacement du rapport.
 
 Pour comprendre une colonne, ouvrez l’article correspondant dans la section [Analyses](index.md). Chaque article explique ce que la mesure regarde et ses limites.
 
+### Examiner une piste
+
+Après l’analyse d’un album, le verdict et les mesures de la première piste disponible apparaissent au-dessus du tableau. Le spectrogramme s’affiche dès qu’il est prêt. Cliquez sur une autre ligne pour changer de piste. Si vous chargez un rapport JSON, les résultats apparaissent immédiatement et le décodage du son attend l’ouverture de la vue détaillée.
+
+Cliquez sur le spectrogramme ou sur **Full analysis**, ou double-cliquez sur une ligne. Deux clics espacés sur le nom permettent toujours de renommer le fichier. Les flèches suivent le tri et le filtre du tableau. **Back to table** ou **Échap** ramène à la liste.
+
+Les deux vues affichent la qualité du fichier, les alertes et les mesures clés. **Advanced** ajoute le graphique et ses outils. Dépliez **Full analysis results** pour consulter les résultats, y compris ceux des colonnes masquées. Si un tag indique explicitement une qualité, FlacCompagnon la compare aux caractéristiques du fichier et aux mesures disponibles. Le rapport reste lisible si le fichier manque. Si son empreinte a changé, relancez l’analyse avant de comparer le son au rapport.
+
+Choisissez **Spectrogram** ou **Waveform**. Cliquez sur une alerte pour examiner la vue correspondante. Certaines observations concernent toute la piste. Seuls les événements datés sont localisés. Tracez une sélection pour zoomer, puis déplacez le cadre dans **Overview**. Un clic sur la barre de lecture déplace le curseur du lecteur natif en conservant la lecture ou la pause. Le canal choisi modifie le graphique. L’écoute suit la sortie audio configurée.
+
+Utilisez **Marker** ou **Area** pour annoter le signal. **Save view** crée un PNG numéroté dans le dossier `spectrograms/` voisin. Ouvrez **Versions** puis **Resume** pour retrouver les réglages et les annotations. Les anciens PNG sans ces données restent consultables comme images.
+
+### Mesurer le niveau sonore d’un album
+
+Choisissez **Analysis → Measure Album Loudness**. Sélectionnez une ou plusieurs pistes pour mesurer leurs albums. Sans sélection, la commande mesure tous les albums de la liste. Elle prend en compte toutes les pistes présentes dans la liste pour chaque dossier d’album, y compris les sous-dossiers de disques numérotés. Importez toutes les pistes de l’album avant de le mesurer pour Phémios.
+
+La colonne **Album LUFS** affiche la mesure sur chacune des pistes qu’elle couvre. Un tiret indique qu’aucune valeur d’album n’est disponible pour la piste. Vous pouvez trier ou filtrer la liste selon cette valeur. Le retrait d’une ligne conserve la mesure sur les autres pistes qu’elle couvre.
+
+Vous pouvez sélectionner des pistes et consulter leurs tags pendant la mesure. **Cancel album measurement** conserve les albums déjà mesurés pendant cette opération. Utilisez **Save…** ou **File → Export → JSON** pour garder les mesures dans le rapport.
+
 ## Modifier les tags et les images
 
-Sélectionnez une ou plusieurs pistes dans la liste. Le volet **Tags** apparaît à gauche.
+Sélectionnez une ou plusieurs pistes dans la liste. Le volet **Tags** apparaît à gauche. **Renumber** met à jour le numéro et le nombre total de pistes pour les lignes sélectionnées et visibles, dans l’ordre du tri affiché. Si les résultats, la sélection ou l’ordre changent avant la confirmation, vérifiez la liste et ouvrez de nouveau **Renumber**. Si la mise à jour d’un fichier échoue, l’opération se poursuit et le bilan indique la première erreur.
 
 Vous y retrouvez l’image de l’album et les champs courants : titre, artiste, album, artiste de l’album, année, genre, numéro de piste et commentaire. Modifiez un ou plusieurs champs, puis utilisez **Save** au bas du volet pour écrire les changements dans les fichiers sélectionnés.
 
 L’image suit le rôle choisi dans la liste sous la jaquette, par exemple _Front cover_ ou _Back cover_. Changez ce rôle pour afficher l’image correspondante. Vous pouvez :
 
 - déposer une image sur la jaquette pour la préparer pour les pistes sélectionnées ;
-- utiliser le bouton d’export sous l’image pour l’extraire près des fichiers audio ;
+- utiliser le bouton d’export sous l’image pour l’extraire près des fichiers audio. L’export de plusieurs images conserve le rôle sélectionné au départ.
 - utiliser la corbeille pour préparer sa suppression.
 
-Les images locales et intégrées sont limitées à 12 Mio et 64 millions de pixels. Une image trop grande doit être redimensionnée avant d’être ajoutée.
+Les images locales, téléchargées et intégrées sont limitées à 16 Mio et 64 millions de pixels. Redimensionnez une image trop grande avant de l’ajouter.
 
 L’en-tête doit fournir des dimensions valides. Le TIFF classique est pris en charge ; BigTIFF, les TIFF avec SubIFDs et les BMP contenant un JPEG/PNG sont refusés. Ce contrôle lit la géométrie de l’image sans décoder tous ses pixels.
 
-Les changements restent en attente tant que vous n’avez pas choisi **Save**. Le bouton **Reset** annule seulement les changements en attente.
+Les changements restent en attente jusqu’à **Save**. **Reset** efface le brouillon, y compris une pochette en cours de chargement. Si l’enregistrement échoue pour certains fichiers, FlacCompagnon affiche le premier motif d’erreur et conserve les modifications pour réessayer.
 
 ### Rechercher les tags en ligne
 
+Appliquer un résultat prépare le titre de l’album, son artiste, l’année et la pochette avant lorsque ces informations sont disponibles. L’artiste de chaque piste, le nombre total de pistes et les images des autres rôles sont conservés. Sélectionnez un seul fichier, puis choisissez une piste du résultat pour renseigner son titre et, s’il est disponible, son numéro. FlacCompagnon ouvre directement une édition MusicBrainz si tous les fichiers sélectionnés partagent son identifiant. Un changement de sélection ferme la fenêtre de recherche pour que le résultat reste associé aux pistes choisies au départ.
+
 **Search online** interroge MusicBrainz sans clé. Pour inclure Discogs, ouvrez **Discogs token** dans la fenêtre de recherche, saisissez un jeton personnel obtenu dans les réglages Discogs, puis choisissez **Save token**. Le jeton est enregistré dans le Trousseau macOS, Credential Manager Windows ou Secret Service Linux ; le champ ne réaffiche jamais un secret déjà enregistré. Sous Linux, un service Secret Service déverrouillé doit être disponible.
 
-**Forget token** supprime l’identifiant enregistré par l’application. Pour révoquer le jeton lui-même, utilisez les réglages Discogs. MusicBrainz reste disponible si le coffre-fort est verrouillé ou indisponible.
+**Forget token** supprime l’identifiant enregistré par l’application. Pour révoquer le jeton lui-même, utilisez les réglages Discogs. MusicBrainz reste disponible si le coffre-fort est verrouillé ou indisponible. Fermer ou remplacer la recherche pendant l’attente du coffre-fort annule la requête Discogs en attente.
 
 Les jetons enregistrés par les anciennes versions migrent automatiquement au démarrage. En cas d’échec, une copie de récupération reste uniquement en mémoire pour la session : déverrouillez le coffre-fort puis choisissez **Retry secure storage** avant de fermer l’application. Si le nettoyage du navigateur échoue, le panneau indique qu’une ancienne copie en clair peut subsister ; **Forget token** reste incomplet tant que ce nettoyage n’a pas réussi. La suppression de l’entrée active ne peut pas effacer les copies présentes dans d’anciennes sauvegardes.
 
@@ -56,11 +82,13 @@ Les jetons enregistrés par les anciennes versions migrent automatiquement au d�
 
 Le bouton avec les deux flèches, dans la barre du haut, ouvre le volet **Convert** à droite.
 
-Déposez directement des fichiers ou un dossier dans ce volet pour créer une liste de conversion indépendante. Si les pistes ont déjà été analysées et sélectionnées, utilisez **Add selected** pour les ajouter à cette liste.
+Déposez directement des fichiers ou un dossier dans ce volet pour créer une liste de conversion indépendante. Vous pouvez lancer la conversion une fois les imports terminés. Vider la liste écarte aussi les imports en cours. Si les pistes ont déjà été analysées et sélectionnées, utilisez **Add selected** pour les ajouter à cette liste.
 
-Choisissez le format voulu, puis les options proposées pour ce format. Pour les formats avec perte, le débit est disponible ; pour FLAC, l’effort d’encodage est proposé. L’option **Also copy other files** conserve à côté les jaquettes, listes de lecture et autres fichiers non audio.
+Choisissez le format voulu, puis les options proposées pour ce format. Pour les formats avec perte, le débit est disponible ; pour FLAC, l’effort d’encodage est proposé. L’option **Also copy other files** conserve à côté les jaquettes, listes de lecture et autres fichiers non audio. Pour une piste ajoutée seule, elle copie les fichiers voisins et les dossiers de spectrogrammes générés. Déposer un dossier d’album inclut aussi ses sous-dossiers.
 
-Quand la liste et les réglages vous conviennent, sélectionnez **Convert** et choisissez le dossier de destination. FlacCompagnon laisse la liste d’analyse intacte : convertir n’efface ni ne remplace les originaux. Choisissez un dossier vide pour une nouvelle conversion : les fichiers existants sont conservés, les noms de sortie en doublon sont refusés et les liens symboliques ne permettent pas de sortir du dossier de destination. **Also copy other files** conserve également les sorties existantes et évite de recopier le dossier de sortie lorsqu’il se trouve dans le dossier source.
+Quand la liste et les réglages vous conviennent, sélectionnez **Convert** et choisissez le dossier de destination. FlacCompagnon laisse la liste d’analyse intacte : convertir n’efface ni ne remplace les originaux. Choisissez un dossier vide pour une nouvelle conversion : les fichiers existants sont conservés, les noms qui ne diffèrent que par la casse ou un encodage Unicode équivalent sont refusés comme doublons, et les liens symboliques ne permettent pas de sortir du dossier de destination. **Also copy other files** conserve les sorties existantes et ignore le dossier de sortie quand il se trouve dans le dossier source. Les pistes audio reconnues qui ne sont pas sélectionnées restent dans le dossier source. Si un fichier annexe ne peut pas être copié, FlacCompagnon poursuit avec les autres et affiche la première erreur. L’application exécute un seul lot à la fois, qu’il s’agisse d’une analyse, d’une conversion ou de spectrogrammes. **Cancel** interrompt aussi la copie des fichiers annexes et retire les sorties créées par ce lot. Le panneau conserve le détail des échecs et des avertissements de tags. Il reste ouvert pendant la conversion pour garder **Cancel** accessible. Si vous modifiez la liste ou les réglages pendant le choix de la destination, relancez la conversion.
+
+Une écoute mise en pause par la conversion reprend à la fin du lot.
 
 ## Générer des spectrogrammes PNG
 
@@ -70,11 +98,11 @@ Quand la liste et les réglages vous conviennent, sélectionnez **Convert** et c
 
 La barre inférieure est le lecteur. Cliquez sur le bouton lecture d’une ligne, ou sélectionnez des pistes puis utilisez le bouton principal de la barre.
 
-La file de lecture est fixée au lancement : plusieurs pistes sélectionnées jouent dans l’ordre affiché ; une seule sélection démarre à cette piste puis poursuit la liste ; aucune sélection démarre en haut de la liste. Modifier la sélection pendant la lecture ne change pas la file en cours. Les boutons précédent et suivant suivent cette file. Le curseur permet de régler le volume ; la barre de progression permet de se déplacer dans le morceau.
+La file de lecture est fixée au lancement. Parmi les pistes affichées, plusieurs pistes sélectionnées jouent dans l’ordre du tableau. Une seule piste sélectionnée lance la lecture à cet endroit, puis elle se poursuit dans la liste. Sans sélection visible, la lecture démarre en haut. Le bouton de lecture d’une ligne non sélectionnée lance la lecture à cet endroit et la poursuit dans la liste affichée. Modifier la sélection pendant la lecture ne change pas la file en cours. Les boutons précédent et suivant suivent cette file. Le curseur permet de régler le volume ; la barre de progression permet de se déplacer dans le morceau. Couper ou rétablir le son conserve le niveau du curseur, y compris à zéro.
 
 Une piste en cours d’ouverture affiche un indicateur et peut être annulée avec son bouton ou le bouton principal. La barre ne démarre que des pistes visibles dans le filtre courant. Après rechargement de la WebView, la lecture s’arrête et le volume/mute natif conservé est réaffiché correctement.
 
-**Playback output** utilise **PCM (DSD converted)** par défaut. Pour du DSF/DFF non compressé DSD64/128 mono/stéréo, choisissez **Original DSD (DoP)**, sélectionnez un DAC compatible et confirmez sa prise en charge du DoP. La présence dans la liste des périphériques ne prouve pas cette compatibilité. Le DoP contourne le volume logiciel : réglez le niveau matériel du DAC avant Play. Mute, pause et déplacement restent disponibles. Les autres sources et routes indisponibles produisent une erreur explicite, sans repli PCM silencieux. Les réglages s’appliquent à la piste suivante ; le statut décrit le transport réellement ouvert. La qualification des DAC et plateformes natives reste distincte des tests logiciels.
+**Playback output** utilise **PCM (DSD converted)** par défaut. Pour du DSF/DFF non compressé DSD64/128 mono/stéréo, choisissez **Original DSD (DoP)**, sélectionnez un DAC compatible et confirmez sa prise en charge du DoP. La sélection d’un autre DAC efface cette confirmation, y compris lors d’un changement en mode PCM entier. La présence dans la liste des périphériques ne prouve pas cette compatibilité. Le DoP contourne le volume logiciel : réglez le niveau matériel du DAC avant Play. Mute, pause et déplacement restent disponibles. Les autres sources et routes indisponibles produisent une erreur explicite, sans repli PCM silencieux. Les réglages s’appliquent à la piste suivante ; le statut décrit le transport réellement ouvert. La qualification des DAC et plateformes natives reste distincte des tests logiciels.
 
 Cette écoute est particulièrement utile après une alerte : repérez le passage indiqué par l’analyse, puis comparez-le à ce que vous entendez réellement.
 
@@ -82,16 +110,18 @@ Cette écoute est particulièrement utile après une alerte : repérez le passag
 
 Le champ **Filter…**, en haut à gauche, réduit la liste pendant que vous écrivez. Il cherche dans le nom du fichier, les informations affichées par l’analyse et les tags déjà lus : artiste, album, titre, genre, numéro de catalogue, etc.
 
-Saisissez plusieurs mots pour garder les pistes qui contiennent chacun de ces mots dans une même information. Effacez le champ pour retrouver toute la liste. Ce filtre n’enlève aucun fichier de vos exports ou de votre rapport ; il agit seulement sur l’affichage et sur la file de lecture.
+Saisissez plusieurs mots pour garder les pistes qui contiennent chacun de ces mots dans une même information. Effacez le champ pour retrouver toute la liste. Les exports conservent la liste complète et suivent le tri courant du tableau. Maj+clic et Maj+flèche sélectionnent une plage de lignes dans l’ordre du tableau affiché, y compris lorsqu’un filtre est actif.
 
 ## Enregistrer et reprendre plus tard
 
-Utilisez **Save…** pour enregistrer un rapport. Le JSON conserve les résultats d’analyse et l’ordre affiché des pistes ; il peut être rouvert par glisser-déposer dans FlacCompagnon sans relancer l’analyse.
+Utilisez **Save…** pour enregistrer un rapport CSV et un rapport JSON. Les mises à jour et les exports de rapports se font un par un pour éviter les écritures simultanées. Si le CSV est enregistré et que l’export JSON échoue, FlacCompagnon indique les deux résultats. Le JSON conserve les résultats d’analyse et l’ordre affiché des pistes. Un glisser-déposer dans FlacCompagnon permet de le rouvrir directement. Les lignes identiques sont regroupées. Si deux lignes pour le même chemin contiennent des mesures différentes, le rapport est refusé et le message indique le chemin concerné. Si vous ajoutez ensuite les fichiers audio, FlacCompagnon actualise les mesures faites avec un ancien décodeur pour les profils concernés de WavPack flottant, d’ALAC multicanal et de DSD. Le niveau sonore mesuré pour l’album reste associé à la liste pendant la session. Enregistrer un rapport conserve la mesure dans le JSON et ajoute la colonne `album_integrated_lufs` au CSV. Aède peut réutiliser une mesure JSON qui correspond à l’album pour la lecture normalisée dans Phémios. L’ajout de pistes invalide les anciennes mesures des albums concernés. La réanalyse d’une piste invalide aussi les mesures qui l’incluent encore après sa relocalisation. Utilisez **Measure Album Loudness** pour les recalculer.
+
+Le M3U étendu attend la lecture des tags en cours, ramène leurs libellés sur une seule ligne et utilise le nom du fichier si le titre est vide ou indisponible. Si un chemin de fichier contient un saut de ligne, FlacCompagnon le signale et conserve la playlist qui existe déjà à cet emplacement.
 
 Pour les traitements automatisés, consultez aussi [Utiliser la CLI](cli.md). Elle permet les mêmes analyses depuis un terminal et peut écrire ce même format JSON.
 
-Les rapports importés doivent être des fichiers ordinaires de 64 Mio au maximum. Les exports de rapports, playlists et images remplacent leur destination de façon atomique et refusent les liens symboliques.
+La taille des rapports JSON est limitée à 64 Mio à l’import comme à l’export. FlacCompagnon enregistre les gros rapports JSON sans indentation si cela permet de respecter la limite. Les rapports importés doivent être des fichiers ordinaires. La mise à jour d’un rapport ouvert conserve son nom exact, y compris si son extension est écrite `.JSON`. Les exports de rapports, playlists et images remplacent leur destination de façon atomique et refusent les liens symboliques.
 
-Si des pistes sont introuvables, utilisez le contrôle de présence, puis le bouton de dossier **Locate** qui apparaît, pour chercher dans un autre dossier. La recherche compare les noms de fichiers et les suffixes de dossiers, pas les empreintes audio : les correspondances à égalité restent introuvables. Réanalysez les fichiers retrouvés avant de vous fier à leurs anciennes mesures.
+FlacCompagnon vérifie la présence des pistes à chaque ouverture d’un rapport. L’ajout ou le retrait d’autres lignes conserve le signalement des fichiers introuvables. Le nouveau chemin d’une piste renommée doit être libre sur le disque et dans la liste, y compris parmi les pistes introuvables. Utilisez le contrôle de présence pour actualiser leur statut ou **Locate** pour les rechercher dans un autre dossier. La recherche compare les noms de fichiers et les suffixes de dossiers, pas les empreintes audio : les correspondances ambiguës ou aboutissant à un fichier déjà associé à une autre ligne restent introuvables. Pour vérifier les anciennes mesures, retirez chaque ligne relocalisée puis ajoutez de nouveau le fichier pour l’analyser.
 
-Les rapports enregistrent la révision du décodeur utilisée pour les mesures. Les anciens rapports restent lisibles ; leur réutilisation automatique par le CLI demande une nouvelle analyse des WavPack flottants et ALAC multicanaux concernés par une correction du décodeur. Speex conserve les trames codées de remplissage : ses enchaînements exacts à l’échantillon ne sont pas qualifiés.
+Les rapports enregistrent la révision du décodeur utilisée pour les mesures. Les anciens rapports restent lisibles ; leur réutilisation automatique par le CLI demande une nouvelle analyse des WavPack flottants et ALAC multicanaux concernés par une correction du décodeur.

@@ -1,4 +1,5 @@
 import { For, createMemo } from "solid-js";
+import { RENAME_CLICK_GAP_MS } from "./useTrackInspection";
 import { ResultRow } from "./ResultRow";
 import type { ResultsTableProps } from "./ResultsTable";
 import type { ColumnDef } from "./resultColumns";
@@ -14,8 +15,10 @@ type Props = Pick<
   | "sort"
   | "editingPath"
   | "renameBusy"
+  | "trackActionsDisabled"
   | "missing"
   | "onSelectRow"
+  | "onInspect"
   | "onStartRename"
   | "onCancelRename"
   | "onSubmitRename"
@@ -23,13 +26,13 @@ type Props = Pick<
   | "onTogglePlay"
   | "onDelete"
 > & {
+  pageOffset: number;
   indices: number[];
   offsets: number[];
   columns: ColumnDef[];
   totalColumns: number;
   drag: ReturnType<typeof useRowDrag>;
 };
-const RENAME_CLICK_GAP_MS = 500;
 
 /** Path-keyed rows preserve an active editor when selection, tags or the viewport change. */
 export function TableRows(props: Props) {
@@ -45,9 +48,12 @@ export function TableRows(props: Props) {
       .map((index) => props.displayedFiles[index]?.path)
       .filter((path): path is string => path != null),
   );
+  const trailingGap = () =>
+    props.offsets[props.displayedFiles.length] -
+    (props.offsets[(props.indices[props.indices.length - 1] ?? -1) + 1] ?? 0);
   let lastNameClick: { path: string; time: number } | null = null;
 
-  return (
+  const rows = (
     <For each={paths()}>
       {(path, position) => {
         const index = () => positions().get(path) ?? 0;
@@ -66,7 +72,7 @@ export function TableRows(props: Props) {
             )}
             <ResultRow
               file={file()}
-              rowIndex={index() + 2}
+              rowIndex={props.pageOffset + index() + 2}
               cover={props.covers.get(path)}
               tag={props.tags.get(path) ?? null}
               columns={props.columns}
@@ -88,6 +94,7 @@ export function TableRows(props: Props) {
               }
               editing={props.editingPath === path}
               renameBusy={props.renameBusy}
+              trackActionsDisabled={props.trackActionsDisabled}
               missing={props.missing.has(path)}
               onReveal={() => props.onReveal(path)}
               onTogglePlay={() => props.onTogglePlay(path)}
@@ -97,18 +104,26 @@ export function TableRows(props: Props) {
               onMouseDown={(event) => {
                 if (!props.sort) props.drag.onRowMouseDown(path, event);
               }}
+              onInspect={() => {
+                lastNameClick = null;
+                if (!props.trackActionsDisabled && !props.editingPath) props.onInspect(path);
+              }}
               onRowClick={(event) => {
                 if (props.drag.consumeClickSuppression()) return;
                 const clickedName = (event.target as HTMLElement).closest(".fname") != null;
                 const second =
+                  event.detail < 2 &&
                   lastNameClick?.path === path &&
                   event.timeStamp - lastNameClick.time > RENAME_CLICK_GAP_MS;
-                lastNameClick = clickedName ? { path, time: event.timeStamp } : null;
+                lastNameClick = clickedName && !props.trackActionsDisabled
+                  ? { path, time: event.timeStamp }
+                  : null;
                 if (
                   clickedName &&
                   selected().has(path) &&
                   props.selectedPaths.length === 1 &&
                   second &&
+                  !props.trackActionsDisabled &&
                   props.editingPath !== path
                 ) {
                   props.onStartRename(path);
@@ -119,5 +134,13 @@ export function TableRows(props: Props) {
         );
       }}
     </For>
+  );
+  return (
+    <>
+      {rows}
+      <tr class="table-spacer" aria-hidden="true">
+        <td colSpan={props.totalColumns} style={{ height: `${trailingGap()}px` }} />
+      </tr>
+    </>
   );
 }

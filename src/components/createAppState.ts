@@ -26,8 +26,10 @@ export function createAppState() {
   const toastState = useToast();
   const {
     searchQuery,
+    detectionFilter,
     setSearchQuery,
     cache,
+    setRenderedPaths,
     analysis,
     orderedPaths,
     presence,
@@ -35,12 +37,14 @@ export function createAppState() {
     sort,
     onSortChange,
     displayedFiles,
+    filesInTableOrder,
+    albumLevels,
     displayedPaths,
     selection,
     hasResults,
     selectedTagSets,
     selectedFormats,
-    orderedSelectedPaths,
+    visibleSelectedPaths,
   } = createWorkspace(toastState);
   const discogsCredential = useDiscogsCredential(
     () => (message) => toastState.showToast(message, "error"),
@@ -52,14 +56,12 @@ export function createAppState() {
     current: TableScrollHandle | null;
   };
   const [playlistModalOpen, setPlaylistModalOpen] = createSignal(false);
-  const [renumberConfirmOpen, setRenumberConfirmOpen] = createSignal(false);
-  // Which row's name is currently an editable field — the results table's
-  // "click twice on the name" rename. `null` for every row rendering its
-  // plain name cell as usual.
+  // Track the row currently being renamed inline.
   const [editingPath, setEditingPath] = createSignal<string | null>(null);
   const spectrogram = useSpectrogramSettings();
   const {
     pendingAction,
+    guardTagDraft,
     setPendingAction,
     guardedSelectRow,
     guardedSelectAll,
@@ -74,36 +76,57 @@ export function createAppState() {
     tagPanelRef,
     setEditingPath,
   });
-  const { relocateMissing, updateLoadedReport, pickFolder } = createReportActions({
-    analysis,
-    presence,
-    cache,
-    selection,
-    toastState,
-  });
   // `displayedPaths`, not `orderedPaths`: both the natural end-of-track
   // auto-advance and the footer's transport buttons should walk the table
   // exactly as it's currently shown — filtered and sorted — not the raw
   // import order. See `displayedPaths`'s own doc comment above.
   //
   // Playback rules (see `usePlayback`'s own doc comment for the full
-  // rationale): no selection plays the whole table from the top; one row
-  // selected starts there and still plays on to the end; several rows
-  // selected play just that selection, in table order, and stop once it's
-  // exhausted. Whichever applies is decided once, when Play starts a session
+  // rationale): zero or one visible selection plays through the table;
+  // several visible selections restrict the queue when starting within them.
+  // The chosen queue is captured when Play starts a session
   // (`usePlayback`'s `activeQueue`) — changing the selection while a track is
   // already playing has no effect on that session, only on the next one.
   const { playback, playbackOutput } = createPlaybackSession(
     () => displayedPaths(),
     () => selection.selectedPaths,
     toastState,
-    () => analysis.orderedFiles,
   );
-  const convert = createConversionSession(playback, toastState);
+  // Batch path, selection and cache changes before pruning can retire the old identity.
+  const renameFileState = useRenameFile({
+    get listedPaths() {
+      return orderedPaths();
+    },
+    get onRenamed() {
+      return (oldPath: string, newPath: string, newFileName: string) =>
+        batch(() => {
+          analysis.renameFile(oldPath, newPath, newFileName);
+          selection.replacePath(oldPath, newPath);
+          cache.invalidate([newPath]);
+          setEditingPath(null);
+        });
+    },
+    get onToast() {
+      return toastState.showToast;
+    },
+  });
+  // An import captures source paths, so keep it out of an in-flight rename.
+  const listBusy = () => analysis.busy || renameFileState.busy;
+  const convert = createConversionSession(playback, toastState, listBusy);
   // Pointer overlays do not intercept native menu events or keyboard input.
-  // All entry points share the toolbar's availability state.
-  const appBusy = createMemo(() => analysis.busy || convert.busy);
-  const shortcutOptions = createMemo(() => ({ enabled: !appBusy() }));
+  const appBusy = createMemo(() => listBusy() || convert.busy);
+  const { relocateMissing, pickFolder } = createReportActions({
+    analysis,
+    busy: appBusy,
+    presence,
+    cache,
+    selection,
+    toastState,
+    guardTagDraft,
+  });
+  const canSelectResults = createMemo(
+    () => !convert.busy && (!analysis.busy || analysis.keepResultsWhileBusy),
+  );
   // What the footer's transport buttons show/trigger — see the hook's own
   // doc comment for why it reads `activeQueue` rather than recomputing.
   const playbackQueue = usePlaybackQueue({
@@ -143,8 +166,11 @@ export function createAppState() {
     get report() {
       return analysis.report;
     },
+    get reportPath() {
+      return analysis.reportPath;
+    },
     get orderedFiles() {
-      return analysis.orderedFiles;
+      return filesInTableOrder();
     },
     get targets() {
       return analysis.targets;
@@ -152,16 +178,14 @@ export function createAppState() {
     get busy() {
       return appBusy();
     },
-    get tags() {
-      return cache.tags;
-    },
+    playlistTags: cache.readSnapshot,
     get onToast() {
       return toastState.showToast;
     },
   });
   const drop = useNativeDrop({
     get busy() {
-      return analysis.busy;
+      return listBusy();
     },
     get converting() {
       return convert.busy;
@@ -170,9 +194,10 @@ export function createAppState() {
     get onAnalyze() {
       return analysis.analyze;
     },
-    get onLoadReport() {
-      return analysis.loadReport;
-    },
+    onLoadReport: (path) =>
+      guardTagDraft(() => {
+        if (!appBusy()) void analysis.loadReport(path);
+      }),
     get onImportForConvert() {
       return convert.addTargets;
     },
@@ -188,11 +213,13 @@ export function createAppState() {
     playback,
     selection,
     displayedPaths,
-    shortcutOptions,
+    busy: appBusy,
+    canSelect: canSelectResults,
     resultsTableRef,
     guardedSelectRow,
     guardedSelectAll,
     guardedDeselectAll,
+    guardTagDraft,
     resetSearch: () => setSearchQuery(""),
   });
   const menuActions = createMemo(() => ({
@@ -200,6 +227,7 @@ export function createAppState() {
     exportM3uExtended: () => void exports.exportPlaylist("Extended"),
     exportCsv: () => void exports.exportReport("csv"),
     exportJson: () => void exports.exportReport("json"),
+    measureAlbumLoudness: () => void analysis.measureAlbumLoudness(selection.selectedPaths),
     reset,
     setSpectrogramSize: spectrogram.setSize,
     setSpectrogramColor: spectrogram.setColor,
@@ -213,6 +241,15 @@ export function createAppState() {
     void exports.exportPlaylist(format);
   };
   const renumberTracks = useRenumberTracks({
+    get report() {
+      return analysis.report;
+    },
+    get visibleSelectedPaths() {
+      return visibleSelectedPaths();
+    },
+    get blocked() {
+      return appBusy();
+    },
     get onSaved() {
       return cache.invalidate;
     },
@@ -220,26 +257,8 @@ export function createAppState() {
       return toastState.showToast;
     },
   });
-  const confirmRenumber = () => {
-    setRenumberConfirmOpen(false);
-    void renumberTracks.renumber(orderedSelectedPaths());
-  };
-  // Batch path, selection and cache changes before pruning can retire the old identity.
-  const renameFileState = useRenameFile({
-    get onRenamed() {
-      return (oldPath: string, newPath: string, newFileName: string) =>
-        batch(() => {
-          analysis.renameFile(oldPath, newPath, newFileName);
-          selection.replacePath(oldPath, newPath);
-          cache.invalidate([newPath]);
-          setEditingPath(null);
-        });
-    },
-    get onToast() {
-      return toastState.showToast;
-    },
-  });
   const submitRename = (path: string, newStem: string) => {
+    if (appBusy()) return;
     // A rename mid-playback would leave `nowPlaying` pointing at a path
     // that no longer exists — sidestepped by just stopping first, the same
     // way deleting the currently-playing row already does.
@@ -248,6 +267,7 @@ export function createAppState() {
   };
   return {
     appBusy,
+    canSelectResults,
     hasResults,
     analysis,
     setSearchQuery,
@@ -256,7 +276,6 @@ export function createAppState() {
     guardedDeselectAll,
     guardedInvertSelection,
     renumberTracks,
-    setRenumberConfirmOpen,
     pickFolder,
     exports,
     setPlaylistModalOpen,
@@ -265,19 +284,21 @@ export function createAppState() {
     convert,
     presence,
     relocateMissing,
-    updateLoadedReport,
     tagPanelRef,
     selectedTagSets,
     selectedFormats,
     drop,
     discogsCredential,
     cache,
+    setRenderedPaths,
     toastState,
     visiblePaths,
     resultsTableRef,
     searchQuery,
+    detectionFilter,
     playback,
     displayedFiles,
+    albumLevels,
     sort,
     onSortChange,
     editingPath,
@@ -294,8 +315,6 @@ export function createAppState() {
     pendingAction,
     confirmPendingAction,
     setPendingAction,
-    renumberConfirmOpen,
-    orderedSelectedPaths,
-    confirmRenumber,
+    visibleSelectedPaths,
   };
 }

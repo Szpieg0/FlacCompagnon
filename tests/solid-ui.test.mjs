@@ -3,6 +3,8 @@ import test from "node:test";
 import { JSDOM } from "jsdom";
 import { loadSolid } from "./solid-build.mjs";
 
+const pcmTransport = { mode: "pcm", source_rate: 44100, output_rate: 44100 };
+
 const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
   url: "http://localhost",
   pretendToBeVisual: true,
@@ -53,7 +55,12 @@ document.elementFromPoint = (x) =>
   );
 const calls = [],
   listeners = new Map();
-let dropHandler, files, nextCover, saveResult;
+let conversionResult, jsonExportError, jsonExportGate, convertImportGates;
+let trackTags, tagReadGate, lookupCandidates, lookupRelease, coverExtraction, tagWriteResult;
+let dropHandler, files, nextCover, openResult, saveResult, analysisGate, analysisResult, spectrogramResult;
+let albumGate, albumResult;
+let cancelGate, reportGate, renameGate, missingFixtures, relocationFixtures;
+let lastSaveOptions;
 const tag = {
   title: "Original title",
   artist: "Example Artist",
@@ -75,25 +82,75 @@ const native = {
   async invoke(command, args) {
     calls.push([command, args]);
     switch (command) {
-      case "analyze_paths":
+      case "analyze_paths": {
+        await analysisGate;
+        if (analysisResult instanceof Error) throw analysisResult;
+        const listed = new Set((args.listed ?? []).map((file) => file.path));
+        const fresh = files.filter((file) => !listed.has(file.path));
+        return (
+          analysisResult ?? {
+            report: { root: "/fixture", files: fresh, has_flac: fresh.length > 0 },
+            skipped: files.length - fresh.length,
+            cancelled: false,
+            album_updates: {},
+          }
+        );
+      }
+      case "measure_album_loudness":
+        await albumGate;
+        return albumResult ?? { album_updates: {}, measured: 0, errors: [], cancelled: false };
+      case "generate_spectrograms":
+        return (
+          spectrogramResult ?? {
+            rendered: args.targets.length,
+            total: args.targets.length,
+            failed: 0,
+            cancelled: false,
+            errors: [],
+            spectrogram_dirs: [],
+          }
+        );
+      case "cancel_task":
+        return cancelGate;
       case "load_report":
+        await reportGate;
         return { root: "/fixture", files, has_flac: true };
       case "read_tags_batch":
+        await tagReadGate;
         return args.paths.map((path) => ({
           path,
-          tags: { ...tag, compilation: path.endsWith("-1.flac") },
+          tags: { ...tag, compilation: path.endsWith("-1.flac"), ...trackTags.get(path) },
         }));
+      case "lookup_musicbrainz":
+        return lookupCandidates;
+      case "lookup_musicbrainz_detail":
+        return lookupRelease;
       case "write_tags_batch":
-        return { total: args.paths.length, written: args.paths.length, failed: 0 };
+        if (typeof tagWriteResult === "function") return tagWriteResult(args.paths);
+        return tagWriteResult ?? { total: args.paths.length, written: args.paths.length, failed: 0, errors: [] };
       case "discogs_credential_status":
         return { configured: false };
       case "playback_gain":
         return { volume: 1, muted: false };
       case "missing_paths":
+        return args.paths.filter((path) => missingFixtures.has(path));
+      case "relocate_paths":
+        return relocationFixtures;
       case "playback_devices":
       case "list_addable_tags":
         return [];
+      case "convert_files":
+        return conversionResult ?? {
+          total: args.targets.length,
+          converted: args.targets.length,
+          failed: 0,
+          copied: 0,
+          output_root: args.outputRoot,
+          errors: [],
+          tag_warnings: [],
+        };
       case "list_convert_sources":
+        await Promise.all(args.targets.map((path) => convertImportGates.get(path)));
         return args.targets.map((path) => ({
           path,
           file_name: "Track.flac",
@@ -104,17 +161,48 @@ const native = {
           bit_depth: 16,
           size_bytes: 20000000,
         }));
-      case "rename_file":
-        return { path: `/fixture/${args.newStem}.flac`, file_name: `${args.newStem}.flac` };
+      case "rename_file": {
+        await renameGate;
+        const path = `/fixture/${args.newStem}.flac`;
+        if (path !== args.path && args.listedPaths?.includes(path)) {
+          throw new Error("A track with that path is already listed.");
+        }
+        return { path, file_name: `${args.newStem}.flac` };
+      }
+      case "save_report_json":
+        await jsonExportGate;
+        if (jsonExportError) throw jsonExportError;
+        return args.dest;
       case "read_cover_image":
         return nextCover;
+      case "extract_cover_art":
+        return coverExtraction(args);
       case "play_track":
         return 42;
+      case "open_inspection":
+        return {
+          duration: 180, sampleRate: 44100, numberOfChannels: 2, digest: args.path, crc: "12345678",
+          overview: { min: [-1], max: [1], rms: [0.5] },
+          peaks: { peak: 0.9, truePeak: 0.95, time: 12, channel: 1, count: 0, clips: [] },
+        };
+      case "inspection_versions":
+        return [];
+      case "inspection_spectrum":
+        return new Float32Array(args.request.fft / 2 + 1).buffer;
+      case "inspection_waveform":
+        return [{ min: [-1], max: [1], rms: [0.5] }];
+      case "inspection_loudness":
+        return [{ time: 12, momentary: -18, shortTerm: -20 }];
       default:
         return undefined;
     }
   },
-  async save() {
+  async open() {
+    return openResult ?? null;
+  },
+  async save(options) {
+    lastSaveOptions = options;
+    if (saveResult instanceof Error) throw saveResult;
     return saveResult ?? null;
   },
   async listen(name, callback) {
@@ -145,14 +233,14 @@ const actual = await loadSolid(
           builder.onLoad({ filter: /.*/, namespace: "native" }, ({ path }) => ({
             loader: "js",
             contents: path.endsWith("/core")
-              ? "export const invoke = (...args) => globalThis.__flacSolidNative.invoke(...args);"
+              ? "export const invoke = (...args) => globalThis.__flacSolidNative.invoke(...args); export class Channel { constructor(onmessage) { this.onmessage = onmessage; } }"
               : path.endsWith("/event")
                 ? "export const listen = (...args) => globalThis.__flacSolidNative.listen(...args); export async function emit() {}"
                 : path.endsWith("/webview")
                   ? "export const getCurrentWebview = () => ({onDragDropEvent: callback => globalThis.__flacSolidNative.drop(callback)});"
                   : path.endsWith("/window")
                     ? "export const getCurrentWindow = () => ({show: async () => {}, setFocus: async () => {}});"
-                    : "export const open = async () => null; export const save = () => globalThis.__flacSolidNative.save();",
+                    : "export const open = () => globalThis.__flacSolidNative.open(); export const save = (...args) => globalThis.__flacSolidNative.save(...args);",
           }));
         },
       },
@@ -176,12 +264,35 @@ function button(text) {
     (element) => element.textContent.trim() === text || element.getAttribute("aria-label") === text,
   );
 }
-async function appFixture() {
+async function appFixture({ fileCount = 3, playbackOutput } = {}) {
   calls.length = 0;
+  openResult = null;
+  conversionResult = null;
+  convertImportGates = new Map();
+  jsonExportError = null;
+  jsonExportGate = undefined;
   saveResult = null;
-  files = actual.fixtureFiles(3);
+  lastSaveOptions = undefined;
+  analysisGate = undefined;
+  cancelGate = undefined;
+  reportGate = undefined;
+  renameGate = undefined;
+  missingFixtures = new Set();
+  relocationFixtures = [];
+  analysisResult = undefined;
+  albumGate = undefined;
+  albumResult = undefined;
+  spectrogramResult = undefined;
+  files = actual.fixtureFiles(fileCount);
+  trackTags = new Map();
+  tagReadGate = undefined;
+  lookupCandidates = [];
+  lookupRelease = null;
+  coverExtraction = undefined;
+  tagWriteResult = undefined;
   localStorage.clear();
   localStorage.setItem("theme", "light");
+  if (playbackOutput) localStorage.setItem("playbackOutput", JSON.stringify(playbackOutput));
   const dispose = actual.mountApp(root);
   await tick();
   return dispose;
@@ -191,6 +302,129 @@ async function drop(paths, x = 30) {
   dropHandler({ payload: { type: "drop", position: { x, y: 30 }, paths } });
   await tick();
 }
+
+async function inspectionFixture() {
+  const dispose = await appFixture();
+  const canvas = dom.window.HTMLCanvasElement.prototype;
+  const old = canvas.getContext;
+  const css = globalThis.getComputedStyle;
+  globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+  canvas.getContext = () => ({ fillRect() {} });
+  return () => {
+    dispose();
+    canvas.getContext = old;
+    globalThis.getComputedStyle = css;
+  };
+}
+
+test("dropping an album shows a verdict and spectrum before any selection", async () => {
+  const dispose = await inspectionFixture();
+  const sent = (command) => calls.filter(([name]) => name === command).map(([, args]) => args);
+  try {
+    files[0].clipping.clip_events = 3;
+    files[0].clipping.clipped = true;
+    files[1].lattice_score = 0.001;
+    await drop(["/fixture"]);
+    const preview = () => root.querySelector(".track-preview");
+    assert.ok(preview(), "the table needs a visible track preview on drop");
+    assert.match(preview().textContent, /Track 0.flac/);
+    assert.match(preview().textContent, /Clipping/);
+    assert.equal(button("Full analysis").disabled, false);
+    assert.equal(button("Inspect track"), undefined);
+    assert.equal(root.querySelector(".tag-panel"), null);
+    assert.equal(root.querySelector(".track-inspector"), null);
+    await new Promise(resolve => setTimeout(resolve, 350));
+    assert.ok(preview().querySelector("canvas"));
+    assert.deepEqual(sent("open_inspection").map(a => a.path), [files[0].path]);
+    assert.equal(sent("inspection_spectrum").length, 1);
+    assert.equal(sent("play_track").length, 0);
+    assert.equal(sent("save_inspection").length, 0);
+    click(button("Full analysis"));
+    await new Promise(resolve => setTimeout(resolve, 120));
+    assert.ok(root.querySelector(".track-inspector"));
+    assert.equal(sent("open_inspection").length, 1, "expanding reuses the decoded audio");
+    assert.equal(sent("inspection_spectrum").length, 1, "expanding reuses the spectrum");
+    click(button("Back to table"));
+    click(root.querySelectorAll("tr[data-path] .fname")[1]);
+    assert.match(preview().textContent, /Track 1.flac/);
+    assert.match(preview().textContent, /No alerts detected/);
+    input(root.querySelector(".topbar-search input"), "Track 2");
+    assert.match(preview().textContent, /Track 2.flac/);
+    input(root.querySelector(".topbar-search input"), "zzzzzz");
+    assert.equal(preview(), null);
+  } finally {
+    dispose();
+  }
+});
+
+test("track inspection keeps the table, exposes the report and seeks without pausing", async () => {
+  const dispose = await inspectionFixture();
+  const sent = (command) => calls.filter(([name]) => name === command).map(([, args]) => args);
+  try {
+    trackTags.set(files[0].path, { extra: [["QUALITY", "Hi-Res"]] });
+    await drop(["/fixture"]);
+    const row = root.querySelector("tr[data-path]");
+    const name = row.querySelector(".fname");
+    click(name, { detail: 1 });
+    await tick();
+    assert.ok(button("Full analysis"));
+    assert.equal(root.querySelector(".tag-panel"), null, "the first click keeps the cell in place");
+    row.querySelector("button").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    assert.equal(root.querySelector(".track-inspector"), null);
+    click(name, { detail: 2 });
+    name.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await tick();
+    assert.deepEqual(sent("open_inspection").map(a => a.path), [files[0].path]);
+    assert.match(root.querySelector(".inspect-results").textContent, /12.0 dB/);
+    assert.match(root.querySelector(".inspect-report").textContent, /Full analysis results/);
+    assert.equal(root.querySelector(".track-groups tbody tr") != null, true);
+    const report = root.querySelector(".inspect-report");
+    click(button("Simple"));
+    assert.match(root.querySelector(".inspect-results").textContent, /12.0 dB/);
+    assert.match(root.querySelector(".inspect-source-quality").textContent, /CD quality/);
+    assert.match(root.querySelector(".inspect-source-quality").textContent, /Hi-Res.*Does not match/);
+    click(report.querySelector("summary"));
+    assert.ok(report.open);
+    click(button("Advanced"));
+    assert.equal(root.querySelector(".inspect-report"), report);
+    assert.ok(report.open);
+    click(report.querySelector("summary"));
+    click(button("Loudness · LUFS"));
+    await tick();
+    click(root.querySelector(".inspect-loudness-hit"), { clientX: 50, detail: 1 });
+    await tick();
+    assert.equal(sent("play_track").at(-1).startSeconds, 90);
+    for (const listener of listeners.get("playback://started") ?? [])
+      listener({ payload: { request_id: 42, transport: pcmTransport } });
+    await tick();
+    assert.deepEqual(sent("seek_playback"), []);
+    const slider = root.querySelector('.inspect-player input[type="range"]');
+    input(slider, "36");
+    assert.deepEqual(sent("seek_playback").at(-1), { requestId: 42, seconds: 36 });
+    assert.deepEqual(sent("pause_playback"), []);
+    assert.equal(sent("play_track").length, 1);
+    click(root.querySelector('.inspect-player [aria-label="Pause"]'));
+    input(slider, "25");
+    assert.deepEqual(sent("pause_playback"), [{ requestId: 42 }]);
+    assert.deepEqual(sent("resume_playback"), []);
+    click(button("Waveform"));
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(sent("inspection_waveform").length, 1);
+    click(button("Inspect next track"));
+    await tick();
+    assert.equal(sent("open_inspection").at(-1).path, files[1].path);
+    assert.equal(sent("close_inspection").length, 1);
+    click(button("Back to table"));
+    assert.equal(root.querySelector("tr[data-path]"), row);
+    click(button("Full analysis"));
+    await tick();
+    assert.equal(sent("open_inspection").at(-1).path, files[0].path);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    assert.equal(root.querySelector(".track-inspector"), null);
+  } finally {
+    dispose();
+  }
+});
 
 test("Solid startup preserves native drop, report loading and the single palette", async () => {
   const dispose = await appFixture();
@@ -202,6 +436,10 @@ test("Solid startup preserves native drop, report loading and the single palette
     assert.equal(calls.filter(([name]) => name === "load_report").length, 1);
     assert.equal(calls.filter(([name]) => name === "analyze_paths").length, 0);
     assert.equal(root.querySelectorAll("tr[data-path]").length, 3);
+    await new Promise(resolve => setTimeout(resolve, 230));
+    assert.ok(root.querySelector(".track-preview .inspect-verdict"));
+    assert.equal(calls.some(([name]) => name === "open_inspection"), false,
+      "an imported report must not automatically open audio paths");
     assert.match(root.textContent, /3 files/);
     assert.ok(root.querySelector(".phemios-play-button"));
   } finally {
@@ -213,6 +451,731 @@ test("Solid startup preserves native drop, report loading and the single palette
     [...listeners.values()].reduce((total, set) => total + set.size, 0),
     0,
   );
+});
+
+test("the footer keeps preview controls and never applies a saved hidden DSP profile", async () => {
+  const playbackOutput = {
+    mode: "pcm",
+    device_id: null,
+    dop_compatible: false,
+    profile_json: "saved profile",
+  };
+  const dispose = await appFixture({ playbackOutput });
+  try {
+    await drop(["/fixture"]);
+    const footer = root.querySelector(".footer");
+    assert.doesNotMatch(footer.textContent, /Aède (?:DSP )?profile|DSP presets|Equalization/);
+    assert.ok(footer.querySelector('select[aria-label="Playback output"]'));
+    click(footer.querySelector(".phemios-play-button"));
+    await tick();
+    const play = calls.find(([name]) => name === "play_track");
+    assert.ok(play, "footer play reached the preview engine");
+    assert.equal(play[1].output.mode, "pcm");
+    assert.equal(play[1].output.profile_json, undefined);
+    assert.equal(JSON.parse(localStorage.getItem("playbackOutput")).profile_json, "saved profile");
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+async function measureAlbums() {
+  for (const listener of listeners.get("menu://action") ?? []) {
+    listener({ payload: "measure_album_loudness" });
+  }
+  await tick();
+}
+
+test("native drop reports track progress until the results arrive", async () => {
+  const dispose = await appFixture({ fileCount: 14 });
+  let finishAnalysis;
+  analysisGate = new Promise((resolve) => (finishAnalysis = resolve));
+  try {
+    await drop(["/fixture"]);
+    for (const listener of listeners.get("analyze://progress") ?? []) {
+      listener({ payload: { current: 13, total: 14, file: "Last track.flac" } });
+    }
+    assert.equal(
+      root.querySelector("#progress-text").textContent,
+      "Analyzing 14/14 — Last track.flac",
+    );
+    assert.equal(root.querySelector(".progress-bar").style.width, "93%");
+    assert.equal(root.querySelectorAll("tr[data-path]").length, 0);
+
+    finishAnalysis();
+    await tick();
+    assert.equal(root.querySelector(".progress"), null);
+    assert.equal(root.querySelectorAll("tr[data-path]").length, 14);
+  } finally {
+    finishAnalysis();
+    dispose();
+    await tick();
+  }
+});
+
+test("import includes track LUFS in JSON and leaves album loudness to the menu", async () => {
+  const dispose = await appFixture();
+  try {
+    await measureAlbums();
+    assert.match(root.querySelector(".toast").textContent, /Add tracks/);
+    files = files.map((file, index) => ({ ...file, integrated_lufs: -12 - index }));
+    await drop(["/fixture"]);
+    assert.equal(root.querySelector(".progress"), null);
+    assert.equal(calls.some(([name]) => name === "measure_album_loudness"), false);
+    assert.equal(calls.find(([name]) => name === "analyze_paths")[1].onUpdate, undefined);
+    saveResult = "/fixture/report.csv";
+    click(button("Save…"));
+    await tick();
+    const exported = calls.find(([name]) => name === "save_report_json")[1].report;
+    assert.deepEqual(exported.files.map((file) => file.integrated_lufs), [-12, -13, -14]);
+    assert.ok(exported.files.every((file) => file.album_loudness == null));
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("the album menu captures the selection and saves completed albums even after cancellation", async () => {
+  const dispose = await appFixture();
+  let finishAlbum;
+  albumGate = new Promise((resolve) => (finishAlbum = resolve));
+  const measured = {
+    version: 1,
+    files: files.slice(0, 2).map((file) => ({ path: file.path })),
+    measurement: { integrated_lufs: -17, true_peak: 0.6 },
+  };
+  const albumCells = () => {
+    const headers = [...root.querySelectorAll(".results th")];
+    const column = headers.findIndex((header) => header.textContent.trim() === "Album LUFS");
+    assert.ok(column >= 0);
+    return [...root.querySelectorAll("tr[data-path]")].map((row) => row.cells[column].textContent);
+  };
+  try {
+    await drop(["/fixture"]);
+    assert.deepEqual(albumCells(), ["—", "—", "—"]);
+    click(root.querySelectorAll("tr[data-path] .fname")[1]);
+    await measureAlbums();
+    const request = calls.find(([name]) => name === "measure_album_loudness")[1];
+    assert.deepEqual(request.selected, [files[1].path]);
+    assert.deepEqual(request.listed.map((file) => file.path), files.map((file) => file.path));
+    request.onProgress.onmessage({ position: 1, total: 2, album: "Album One" });
+    assert.match(root.querySelector("#progress-text").textContent, /1\/2.*Album One/);
+    assert.equal(root.querySelector(".progress .spinner"), null);
+    assert.equal(root.querySelectorAll("tr[data-path]").length, files.length);
+
+    await measureAlbums();
+    assert.equal(calls.filter(([name]) => name === "measure_album_loudness").length, 1);
+    request.onProgress.onmessage({ position: 2, total: 2, album: "Album Two" });
+    assert.match(root.querySelector("#progress-text").textContent, /2\/2.*Album Two/);
+    click(button("Cancel album measurement"));
+    assert.ok(calls.some(([name]) => name === "cancel_task"));
+    albumResult = {
+      album_updates: { [files[0].path]: measured },
+      measured: 1,
+      errors: [],
+      cancelled: true,
+    };
+    finishAlbum();
+    await tick();
+    assert.equal(root.querySelector(".progress"), null);
+    assert.equal(root.querySelectorAll("tr[data-path]").length, files.length);
+    assert.match(root.querySelector(".toast").textContent, /Album loudness cancelled.*Available for 1 album/);
+    assert.deepEqual(albumCells(), ["-17.0", "-17.0", "—"]);
+
+    request.onProgress.onmessage({ position: 2, total: 2, album: "Retired" });
+    assert.equal(root.querySelector(".progress"), null);
+    saveResult = "/fixture/measured.csv";
+    click(button("Save…"));
+    await tick();
+    const saved = calls.find(([name]) => name === "save_report_json")[1].report.files;
+    assert.deepEqual(saved[0].album_loudness, measured);
+    assert.ok(saved.slice(1).every((file) => file.album_loudness == null));
+    files = saved;
+    await drop(["/fixture/measured.json"]);
+    assert.deepEqual(albumCells(), ["-17.0", "-17.0", "—"]);
+    input(root.querySelector('input[placeholder="Filter…"]'), "-17.0 album lufs");
+    assert.deepEqual(albumCells(), ["-17.0", "-17.0"]);
+  } finally {
+    finishAlbum();
+    dispose();
+    await tick();
+  }
+});
+
+test("tracks stay selectable by mouse, keyboard and toolbar during album loudness", async () => {
+  const dispose = await appFixture();
+  let finishAlbum;
+  albumGate = new Promise((resolve) => (finishAlbum = resolve));
+  const selected = () => [...root.querySelectorAll("tr.selected")].map((row) => row.dataset.path);
+  try {
+    await drop(["/fixture"]);
+    await measureAlbums();
+    const [request] = calls.filter(([name]) => name === "measure_album_loudness");
+    request[1].onProgress.onmessage({ position: 1, total: 1, album: "Album" });
+    const table = root.querySelector(".results");
+    const rows = table.querySelectorAll("tr[data-path]");
+    assert.equal(table.hasAttribute("inert"), false);
+    assert.equal(button("Select all tracks").disabled, false);
+    click(button("Select all tracks"));
+    assert.deepEqual(selected(), files.map((file) => file.path));
+    click(button("Deselect all"));
+    click(rows[0].querySelector(".fname"));
+    assert.deepEqual(selected(), [files[0].path]);
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    assert.deepEqual(selected(), [files[1].path]);
+
+    await tick();
+    const title = root.querySelector(".tag-panel input");
+    assert.ok(title, "selection opens the tags");
+    assert.equal(rows[1].querySelector(".play-btn").disabled, true);
+    assert.equal(rows[1].querySelector(".rowdel button").disabled, true);
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    assert.equal(table.querySelectorAll("tr[data-path]").length, files.length);
+    const titleInput = [...root.querySelectorAll(".tag-panel input")].find((item) => item.value === tag.title);
+    assert.ok(titleInput, "title is loaded");
+    input(titleInput, "Pending title");
+    assert.equal(root.querySelector(".tag-panel-actions button:last-child").disabled, true);
+
+    finishAlbum();
+    await tick();
+    assert.equal(root.querySelector(".progress"), null);
+    assert.deepEqual(selected(), [files[1].path]);
+    assert.equal(titleInput.value, "Pending title");
+    assert.equal(root.querySelector(".tag-panel-actions button:last-child").disabled, false);
+  } finally {
+    finishAlbum();
+    dispose();
+    await tick();
+  }
+});
+
+test("an import failure leaves already analyzed tracks visible", async () => {
+  const dispose = await appFixture();
+  try {
+    await drop(["/fixture"]);
+    analysisResult = new Error("Cannot open the next folder");
+    await drop(["/another-folder"]);
+    assert.equal(root.querySelector(".progress"), null);
+    assert.equal(root.querySelectorAll("tr[data-path]").length, files.length);
+    assert.match(root.querySelector('[role="alert"]').textContent, /Cannot open the next folder/);
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("a failed cancellation restores the control and a final import error stays visible", async () => {
+  const dispose = await appFixture();
+  let finishAnalysis, rejectCancellation;
+  analysisGate = new Promise((resolve) => (finishAnalysis = resolve));
+  cancelGate = new Promise((_, reject) => (rejectCancellation = reject));
+  try {
+    await drop(["/fixture"]);
+    click(button("Cancel"));
+    rejectCancellation(new Error("Cancellation bridge failed"));
+    await tick();
+    assert.equal(button("Cancel").disabled, false);
+    assert.equal(root.querySelector("#progress-text").textContent, "Analyzing…");
+    assert.match(root.querySelector(".toast").textContent, /Cancellation bridge failed/);
+
+    cancelGate = Promise.resolve();
+    click(button("Cancel"));
+    analysisResult = new Error("The scan worker failed");
+    finishAnalysis();
+    await tick();
+    assert.match(root.querySelector('[role="alert"]').textContent, /The scan worker failed/);
+  } finally {
+    finishAnalysis();
+    dispose();
+    await tick();
+  }
+});
+
+test("another import waits for the preceding cancellation request to settle", async () => {
+  const dispose = await appFixture();
+  let finishAnalysis, acknowledgeCancellation;
+  analysisGate = new Promise((resolve) => (finishAnalysis = resolve));
+  cancelGate = new Promise((resolve) => (acknowledgeCancellation = resolve));
+  try {
+    await drop(["/fixture"]);
+    click(button("Cancel"));
+    finishAnalysis();
+    await tick();
+    assert.equal(button("Add titles…").disabled, true);
+    await drop(["/fixture"]);
+    assert.equal(calls.filter(([command]) => command === "analyze_paths").length, 1);
+
+    acknowledgeCancellation();
+    await tick();
+    assert.equal(button("Add titles…").disabled, false);
+    await drop(["/fixture"]);
+    assert.equal(calls.filter(([command]) => command === "analyze_paths").length, 2);
+  } finally {
+    finishAnalysis();
+    acknowledgeCancellation();
+    dispose();
+    await tick();
+  }
+});
+
+test("opening a saved report does not offer a cancellation button for another task", async () => {
+  const dispose = await appFixture();
+  let finishReport;
+  reportGate = new Promise((resolve) => (finishReport = resolve));
+  try {
+    await drop(["/fixture/report.json"]);
+    assert.equal(root.querySelector("#progress-text").textContent, "Loading report…");
+    assert.equal(button("Cancel"), undefined);
+    finishReport();
+    await tick();
+    assert.equal(root.querySelectorAll("tr[data-path]").length, files.length);
+  } finally {
+    finishReport();
+    dispose();
+    await tick();
+  }
+});
+
+test("a rejected saved report keeps the listing and the import error visible", async () => {
+  const dispose = await appFixture();
+  let rejectReport;
+  try {
+    await drop(["/fixture"]);
+    reportGate = new Promise((_, reject) => (rejectReport = reject));
+    await drop(["/invalid.json"]);
+    rejectReport(new Error("Invalid FlacCompagnon report"));
+    await tick();
+    assert.match(root.querySelector('[role="alert"]').textContent, /Invalid FlacCompagnon report/);
+    assert.equal(root.querySelectorAll("tr[data-path]").length, files.length);
+
+    reportGate = undefined;
+    await drop(["/fixture/report.json"]);
+    assert.equal(root.querySelector('[role="alert"]'), null);
+    assert.equal(root.querySelectorAll("tr[data-path]").length, files.length);
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("a failed first import explains the empty list and a retry clears the error", async () => {
+  const dispose = await appFixture();
+  try {
+    analysisResult = new Error("No supported audio files found.");
+    await drop(["/fixture"]);
+    assert.match(root.querySelector('[role="alert"]').textContent, /No supported audio files/);
+    assert.match(root.textContent, /Drop a folder/);
+    assert.equal(root.querySelectorAll("tr[data-path]").length, 0);
+
+    analysisResult = undefined;
+    await drop(["/fixture"]);
+    assert.equal(root.querySelector('[role="alert"]'), null);
+    assert.equal(root.querySelectorAll("tr[data-path]").length, files.length);
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("DoP and integer output share a compact device refresh action", async () => {
+  const dispose = await appFixture();
+  try {
+    await drop(["/fixture"]);
+    const mode = root.querySelector('select[aria-label="Playback output"]');
+    assert.equal(button("Refresh output devices"), undefined);
+    for (const output of ["dop", "integer"]) {
+      input(mode, output);
+      await tick();
+      const refresh = button("Refresh output devices");
+      assert.ok(refresh?.classList.contains("phemios-icon-compact"), output);
+      assert.equal(refresh.textContent.trim(), "", output);
+      assert.equal(refresh.disabled, false, output);
+      const before = calls.filter(([name]) => name === "playback_devices").length;
+      click(refresh);
+      await tick();
+      assert.equal(calls.filter(([name]) => name === "playback_devices").length, before + 1);
+    }
+    input(mode, "pcm");
+    assert.equal(button("Refresh output devices"), undefined);
+    const output = mode.closest(".playback-output-controls");
+    const help = output.querySelector(".playback-output-note");
+    assert.equal(output.querySelector(".playback-output-confirm input"), null);
+    assert.match(help.textContent, /next track start/);
+    input(mode, "dop");
+    await tick();
+    const confirmation = output.querySelector(".playback-output-confirm input");
+    assert.ok(confirmation.disabled);
+    assert.equal(confirmation.getAttribute("aria-describedby"), help.id);
+    assert.match(help.textContent, /DAC level before Play/);
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("extending a selection in the filtered table leaves hidden rows untouched", async () => {
+  const dispose = await appFixture({ fileCount: 6 });
+  try {
+    files = files.map((file, index) =>
+      index % 2 === 0 ? { ...file, detections: { ...file.detections, lossy: true } } : file,
+    );
+    await drop(["/fixture"]);
+    click(button("Filter lossy tracks"));
+
+    const rows = () => [...root.querySelectorAll("tr[data-path]")];
+    click(rows()[0]);
+    root.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "ArrowDown",
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    assert.ok(button("Remove 2 selected tracks from the list"));
+    click(rows()[2], { shiftKey: true });
+    click(button("Remove 3 selected tracks from the list"));
+    await tick();
+
+    click(button("Filter lossy tracks"));
+    assert.deepEqual(
+      rows().map((row) => row.dataset.path),
+      [files[1].path, files[3].path, files[5].path],
+    );
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("hidden selections do not disable Play or restrict a single displayed selection", async () => {
+  const dispose = await appFixture({ fileCount: 5 });
+  try {
+    files = files.map((file, index) =>
+      index < 2 ? file : { ...file, detections: { ...file.detections, lossy: true } },
+    );
+    await drop(["/fixture"]);
+    const rows = () => [...root.querySelectorAll("tr[data-path]")];
+    click(rows()[0]);
+    click(rows()[1], { ctrlKey: true });
+    click(button("Filter lossy tracks"));
+
+    const plays = () => calls.filter(([name]) => name === "play_track").map(([, args]) => args.path);
+    assert.equal(button("Play").disabled, false);
+    click(button("Play"));
+    await tick();
+    assert.deepEqual(plays(), [files[2].path]);
+    click(rows()[0].querySelector(".play-btn"));
+    await tick();
+
+    click(rows()[1], { ctrlKey: true });
+    click(button("Play"));
+    await tick();
+    assert.deepEqual(plays(), [files[2].path, files[3].path]);
+    assert.equal(button("Next track").disabled, false);
+    click(button("Next track"));
+    await tick();
+    assert.deepEqual(plays(), [files[2].path, files[3].path, files[4].path]);
+  } finally {
+    dispose();
+  }
+});
+
+test("playing a row outside a multi-selection can advance through the table", async () => {
+  const dispose = await appFixture({ fileCount: 4 });
+  try {
+    await drop(["/fixture"]);
+    const rows = [...root.querySelectorAll("tr[data-path]")];
+    click(rows[0]);
+    click(rows[3], { ctrlKey: true });
+    click(rows[1].querySelector(".play-btn"));
+    await tick();
+
+    const plays = () => calls.filter(([name]) => name === "play_track").map(([, args]) => args.path);
+    assert.deepEqual(plays(), [files[1].path]);
+    assert.equal(button("Next track").disabled, false);
+    for (const listener of listeners.get("playback://finished") ?? []) {
+      listener({ payload: { request_id: 42 } });
+    }
+    await tick();
+    assert.deepEqual(plays(), [files[1].path, files[2].path]);
+  } finally {
+    dispose();
+  }
+});
+
+test("lossy and bandwidth chips filter the table without presenting an authenticity verdict", async () => {
+  const dispose = await appFixture({ fileCount: 3 });
+  try {
+    files = [
+      {
+        ...files[0],
+        codec: "MP3",
+        detections: {
+          ...files[0].detections,
+          summary: "Not analyzed",
+          lossy: true,
+        },
+        lossy_bandwidth_hint: { audio_bitrate_kbps: 320, cutoff_hz: 16000 },
+      },
+      {
+        ...files[1],
+        codec: "AAC",
+        detections: {
+          ...files[1].detections,
+          summary: "Not analyzed",
+          lossy: true,
+        },
+      },
+      {
+        ...files[2],
+        detections: {
+          ...files[2].detections,
+          detail: "Lattice search not applicable at 96 kHz; a lossy source cannot be ruled out.",
+        },
+      },
+    ];
+    await drop(["/fixture"]);
+    const rows = () => [...root.querySelectorAll("tr[data-path]")];
+    assert.match(rows()[0].querySelector(".detections").textContent, /Lossy.*Bandwidth hint/);
+    const tooltip = rows()[0].querySelector(".bandwidth-hint").title;
+    assert.match(tooltip, /320 kbps audio.*16\.0 kHz/);
+    assert.match(tooltip, /Source material, encoder settings, and deliberate filtering/);
+    assert.doesNotMatch(rows()[0].querySelector(".detections").textContent, /Clean|Transcoded/);
+
+    click(button("Filter lossy tracks"));
+    assert.deepEqual(
+      rows().map((row) => row.dataset.path),
+      files.slice(0, 2).map((file) => file.path),
+    );
+
+    click(button("Filter by bandwidth hint"));
+    assert.deepEqual(
+      rows().map((row) => row.dataset.path),
+      [files[0].path],
+    );
+    assert.equal(button("Filter by bandwidth hint").getAttribute("aria-pressed"), "true");
+    click(button("Filter by bandwidth hint"));
+    assert.equal(rows().length, 3);
+
+    const filter = root.querySelector('input[placeholder="Filter…"]');
+    input(filter, "Lossy");
+    await tick();
+    assert.deepEqual(
+      rows().map((row) => row.dataset.path),
+      files.slice(0, 2).map((file) => file.path),
+    );
+
+    input(filter, "bandwidth hints");
+    await tick();
+    assert.deepEqual(
+      rows().map((row) => row.dataset.path),
+      [files[0].path],
+    );
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("reanalyzing a changed track replaces its row and refreshes its tags", async () => {
+  const dispose = await appFixture();
+  try {
+    await drop(["/fixture"]);
+    const previous = files[0];
+    const changed = {
+      ...previous,
+      file_name: "New analysis.flac",
+      modified_unix: 1720000000,
+      modified_subsec_nanos: 100,
+    };
+    calls.length = 0;
+    analysisResult = {
+      report: { root: "/fixture", files: [changed], has_flac: true },
+      skipped: 2,
+      cancelled: false,
+      album_updates: {},
+    };
+    await drop(["/fixture"]);
+
+    const rows = [...root.querySelectorAll("tr[data-path]")];
+    assert.deepEqual(
+      rows.map((row) => row.dataset.path),
+      files.map((file) => file.path),
+    );
+    assert.match(rows[0].textContent, /New analysis\.flac/);
+    assert.match(root.textContent, /Updated 1 · Added 0/);
+    assert.ok(
+      calls.some(
+        ([command, args]) => command === "read_tags_batch" && args.paths.includes(previous.path),
+      ),
+    );
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("the album menu sends saved evidence for retry and preserves it when a later measurement fails", async () => {
+  const dispose = await appFixture();
+  try {
+    files = [
+      { ...files[0], album_loudness: { version: 1, complete: false, error: "Source unavailable" } },
+      {
+        ...files[1],
+        album_loudness: { version: 1, complete: false, files: [{ path: files[1].path }] },
+      },
+      {
+        ...files[2],
+        album_loudness: {
+          version: 1,
+          files: [{ path: "/canonical/album/track.flac" }],
+          source_paths: [files[2].path],
+          measurement: null,
+        },
+      },
+    ];
+    await drop(["/fixture/report.json"]);
+    albumResult = { album_updates: {}, measured: 0, errors: ["Album — Source unavailable"], cancelled: false };
+    await measureAlbums();
+
+    const request = calls.find(([name]) => name === "measure_album_loudness")[1];
+    assert.deepEqual(request.selected, []);
+    assert.deepEqual(request.listed.map((track) => track.album_loudness), files.map((file) => file.album_loudness));
+    assert.equal(calls.some(([name]) => name === "analyze_paths"), false);
+    assert.match(root.querySelector(".toast").textContent, /1 failed.*Source unavailable/);
+    saveResult = "/fixture/retained.csv";
+    click(button("Save…"));
+    await tick();
+    const saved = calls.find(([name]) => name === "save_report_json")[1].report.files;
+    assert.deepEqual(saved[2].album_loudness, files[2].album_loudness);
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("cancelling keeps completed rows and adding the same folder resumes with unlisted tracks", async () => {
+  const dispose = await appFixture({ fileCount: 5 });
+  let finishAnalysis;
+  analysisGate = new Promise((resolve) => (finishAnalysis = resolve));
+  try {
+    await drop(["/fixture"]);
+    click(button("Cancel"));
+    assert.ok(calls.some(([name]) => name === "cancel_task"));
+    analysisResult = {
+      report: { root: "/fixture", files: [files[0], files[2]], has_flac: true },
+      skipped: 0,
+      cancelled: true,
+      album_updates: {},
+    };
+    finishAnalysis();
+    await tick();
+    const rows = () => [...root.querySelectorAll("tr[data-path]")].map((row) => row.dataset.path);
+    assert.deepEqual(rows(), [files[0].path, files[2].path]);
+    assert.match(root.textContent, /Analysis cancelled — kept 2 files from this scan/);
+
+    analysisResult = undefined;
+    await drop(["/fixture"]);
+    const scans = calls.filter(([name]) => name === "analyze_paths");
+    assert.deepEqual(
+      scans[1][1].listed.map((file) => file.path),
+      [files[0].path, files[2].path],
+    );
+    assert.deepEqual(
+      rows(),
+      [files[0], files[2], files[1], files[3], files[4]].map((file) => file.path),
+    );
+    assert.match(root.textContent, /Added 3 files/);
+
+    await drop(["/fixture"]);
+    assert.equal(rows().length, 5);
+    assert.match(root.textContent, /All 5 files are already in the list/);
+  } finally {
+    finishAnalysis();
+    dispose();
+    await tick();
+  }
+});
+
+test("spectrogram rendering uses the listed tracks instead of expanding a dropped folder again", async () => {
+  const dispose = await appFixture({ fileCount: 15 });
+  try {
+    await drop(["/fixture"]);
+    const removed = root.querySelector("tr[data-path]");
+    const trash = button("Clear the list");
+    click(removed.querySelector(".fname"));
+    click(trash);
+    await tick();
+    assert.equal(root.querySelectorAll("tr[data-path]").length, 14);
+    click(button("Generate spectrograms"));
+    await tick();
+    const request = calls.find(([name]) => name === "generate_spectrograms");
+    assert.ok(request);
+    assert.deepEqual(
+      new Set(request[1].targets),
+      new Set(files.filter((file) => file.path !== removed.dataset.path).map((file) => file.path)),
+    );
+    assert.match(root.textContent, /Rendered 14\/14 spectrograms/);
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("a late cancel click does not relabel a completed spectrogram batch", async () => {
+  const dispose = await appFixture();
+  let finish;
+  spectrogramResult = new Promise((resolve) => (finish = resolve));
+  try {
+    await drop(["/fixture"]);
+    click(button("Generate spectrograms"));
+    await tick();
+    click(button("Cancel"));
+    assert.ok(calls.some(([command]) => command === "cancel_task"));
+    finish({ rendered: 3, total: 3, failed: 0, cancelled: false, errors: [], spectrogram_dirs: [] });
+    await tick();
+    assert.match(root.textContent, /Rendered 3\/3 spectrograms/);
+    assert.doesNotMatch(root.textContent, /Spectrograms cancelled/);
+  } finally {
+    finish();
+    dispose();
+    await tick();
+  }
+});
+
+test("spectrogram failures show the reason for each track and where any PNGs were written", async () => {
+  const dispose = await appFixture({ fileCount: 12 });
+  try {
+    await drop(["/fixture"]);
+    const errors = files
+      .slice(1)
+      .map((file) => `${file.path}: Cannot render the spectrogram: decoder error`);
+    spectrogramResult = {
+      rendered: 1,
+      total: 12,
+      failed: 11,
+      cancelled: false,
+      errors,
+      spectrogram_dirs: ["/fixture/Disc 2/spectrograms"],
+    };
+    click(button("Generate spectrograms"));
+    await tick();
+
+    const report = root.querySelector(".spectrogram-report");
+    assert.ok(report, "failures open a persistent report");
+    assert.match(report.textContent, /Rendered 1\/12 spectrograms \(11 failed\)/);
+    assert.deepEqual(
+      [...report.querySelector("ul").querySelectorAll("li")].map((item) => item.textContent),
+      errors,
+    );
+    assert.match(report.textContent, /\/fixture\/Disc 2\/spectrograms/);
+    click(report.querySelector('button[title="Close"]'));
+    assert.equal(root.querySelector(".spectrogram-report"), null);
+  } finally {
+    dispose();
+    await tick();
+  }
 });
 
 test("the toolbar trash action stays visible and clears only the loaded listing", async () => {
@@ -238,6 +1201,30 @@ test("the toolbar trash action stays visible and clears only the loaded listing"
     );
   } finally {
     dispose();
+  }
+});
+
+test("clearing the list also clears the filter shown in the toolbar", async () => {
+  const dispose = await appFixture();
+  try {
+    const filter = root.querySelector('input[placeholder="Filter…"]');
+    await drop(["/fixture"]);
+    const query = files[0].file_name;
+    input(filter, query);
+    assert.equal(root.querySelectorAll("tr[data-path]").length, 1);
+    click(button("Clear the list"));
+    assert.equal(filter.value, "");
+    assert.equal(button("Clear filter"), undefined);
+    await drop(["/fixture"]);
+    assert.equal(root.querySelectorAll("tr[data-path]").length, files.length);
+
+    input(filter, query);
+    for (const listener of listeners.get("menu://action") ?? []) listener({ payload: "reset" });
+    assert.equal(filter.value, "");
+    assert.equal(button("Clear filter"), undefined);
+  } finally {
+    dispose();
+    await tick();
   }
 });
 
@@ -296,6 +1283,211 @@ for (const { indices, nativeMenu } of [
     }
   });
 }
+
+test("removing a selected row asks before discarding its tag draft", async () => {
+  const dispose = await appFixture();
+  try {
+    await drop(["/fixture"]);
+    click(root.querySelector("tr[data-path] .fname"));
+    await tick();
+    const title = [...root.querySelectorAll(".tag-field")]
+      .find((field) => field.textContent.includes("Title"))
+      .querySelector("input");
+    input(title, "Unsaved");
+
+    click(root.querySelectorAll('button[title="Remove this row"]')[2]);
+    await tick();
+    assert.equal(root.querySelector(".cover-modal"), null);
+    assert.equal(title.value, "Unsaved");
+    assert.equal(root.querySelectorAll("tr[data-path]").length, 2);
+
+    click(button("Remove 1 selected track from the list"));
+    await tick();
+    assert.ok(button("Discard"));
+    click(button("Cancel"));
+    await tick();
+    assert.equal(title.value, "Unsaved");
+    assert.equal(root.querySelectorAll("tr[data-path]").length, 2);
+
+    root.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
+    await tick();
+    click(button("Discard"));
+    await tick();
+    assert.deepEqual(
+      [...root.querySelectorAll("tr[data-path]")].map((row) => row.dataset.path),
+      [files[1].path],
+    );
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("keyboard selection scrolls only after the tag draft is discarded", async () => {
+  const dispose = await appFixture({ fileCount: 120 });
+  try {
+    await drop(["/fixture"]);
+    const rows = [...root.querySelectorAll("tr[data-path]")];
+    const target = rows[1].dataset.path;
+    click(rows[0]);
+    await tick();
+    const title = [...root.querySelectorAll(".tag-field")]
+      .find((field) => field.textContent.includes("Title"))
+      .querySelector("input");
+    input(title, "Unsaved");
+    const viewport = root.querySelector(".table-wrap");
+    viewport.scrollTop = 1800;
+    viewport.dispatchEvent(new Event("scroll"));
+    await tick();
+    const top = viewport.scrollTop;
+    assert.ok(top > 0);
+    const move = () => document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+    );
+
+    move();
+    await tick();
+    assert.ok(button("Discard"));
+    assert.equal(viewport.scrollTop, top);
+    click(button("Cancel"));
+    assert.equal(viewport.scrollTop, top);
+    assert.equal(title.value, "Unsaved");
+
+    move();
+    click(button("Discard"));
+    await tick();
+    assert.equal(root.querySelector("tr.selected")?.dataset.path, target);
+    assert.ok(viewport.scrollTop < top);
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("opening a saved report asks before discarding unsaved tags", async () => {
+  const dispose = await appFixture();
+  try {
+    await drop(["/fixture"]);
+    click(root.querySelector("tr[data-path] .fname"));
+    await tick();
+    const title = [...root.querySelectorAll(".tag-field")]
+      .find((field) => field.textContent.includes("Title"))
+      .querySelector("input");
+    input(title, "Unsaved");
+    await drop(["/saved.json"]);
+    assert.equal(calls.some(([command]) => command === "load_report"), false);
+    click(button("Cancel"));
+    assert.equal(title.value, "Unsaved");
+
+    await drop(["/saved.json"]);
+    click(button("Discard"));
+    await tick();
+    assert.equal(calls.filter(([command]) => command === "load_report").length, 1);
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("renumbering uses the displayed sort and skips selected tracks hidden by the filter", async () => {
+  const dispose = await appFixture();
+  try {
+    files[0].file_name = "Chosen A.flac";
+    files[1].file_name = "Chosen B.flac";
+    await drop(["/fixture"]);
+    click(button("Select all tracks"));
+    const header = [...root.querySelectorAll("thead .th-sort")]
+      .find((element) => /^(?:File|Name)$/.test(element.textContent.trim()));
+    click(header);
+    click(header);
+    input(root.querySelector('input[placeholder="Filter…"]'), "Chosen");
+    await tick();
+    assert.deepEqual(
+      [...root.querySelectorAll("tr[data-path]")].map((row) => row.dataset.path),
+      [files[1].path, files[0].path],
+    );
+    click(root.querySelector('button[title^="Renumber "]'));
+    click(button("Renumber"));
+    await tick();
+    const writes = calls.filter(([command]) => command === "write_tags_batch");
+    assert.deepEqual(
+      writes.map(([, { paths, edits }]) => [paths[0], edits.track.Set, edits.track_total.Set]),
+      [[files[1].path, "1", "2"], [files[0].path, "2", "2"]],
+    );
+
+    input(root.querySelector('input[placeholder="Filter…"]'), "Chosen A");
+    await tick();
+    assert.equal(button("Select at least two visible tracks to renumber").disabled, true);
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("renumber confirmation cannot write tags during a scan started by native drop", async () => {
+  const dispose = await appFixture();
+  let finishScan;
+  try {
+    await drop(["/fixture"]);
+    click(button("Select all tracks"));
+    click(root.querySelector('button[title^="Renumber "]'));
+    analysisGate = new Promise((resolve) => (finishScan = resolve));
+    await drop(["/next-album"]);
+    assert.equal(calls.filter(([command]) => command === "analyze_paths").length, 2);
+
+    click(button("Renumber"));
+    await tick();
+    assert.equal(calls.some(([command]) => command === "write_tags_batch"), false);
+  } finally {
+    finishScan?.();
+    await tick();
+    dispose();
+    await tick();
+  }
+});
+
+test("renumber confirmation is retired when the displayed order changes", async () => {
+  const dispose = await appFixture();
+  try {
+    await drop(["/fixture"]);
+    click(button("Select all tracks"));
+    click(root.querySelector('button[title^="Renumber "]'));
+
+    const header = [...root.querySelectorAll("thead .th-sort")]
+      .find((element) => /^(?:File|Name)$/.test(element.textContent.trim()));
+    click(header);
+    click(header);
+    await tick();
+    assert.equal(root.querySelector("tr[data-path]").dataset.path, files.at(-1).path);
+
+    click(button("Renumber"));
+    await tick();
+    assert.equal(calls.some(([command]) => command === "write_tags_batch"), false);
+    assert.match(root.textContent, /selection or order changed/i);
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("renumbering shows the first file error and still attempts the remaining tracks", async () => {
+  const dispose = await appFixture();
+  try {
+    await drop(["/fixture"]);
+    click(button("Select all tracks"));
+    tagWriteResult = ([path]) => path === files[0].path
+      ? { total: 1, written: 0, failed: 1, errors: ["track-0.flac: permission denied"] }
+      : { total: 1, written: 1, failed: 0, errors: [] };
+    click(root.querySelector('button[title^="Renumber "]'));
+    click(button("Renumber"));
+    await tick();
+    assert.equal(calls.filter(([command]) => command === "write_tags_batch").length, 3);
+    assert.match(root.textContent, /2\/3 tracks renumbered.*track-0\.flac: permission denied/);
+  } finally {
+    dispose();
+    await tick();
+  }
+});
 
 test("a blocked cover preview keeps text tags editable and explains their preservation", async () => {
   tag.picture_warnings = ["CoverFront: image exceeds the 16 MiB limit"];
@@ -357,6 +1549,444 @@ test("selection, mixed checkbox, tag drafts and discard confirmation remain reac
   }
 });
 
+const onlineAlbum = {
+  source: "MusicBrainz",
+  id: "00000000-0000-0000-0000-000000000001",
+  title: "Test compilation",
+  artist: "Various Artists",
+  track_count: 2,
+  year: "2001",
+};
+
+test("applying online album tags preserves each track's artist and track total", async () => {
+  const dispose = await appFixture({ fileCount: 2 });
+  try {
+    trackTags.set(files[0].path, { artist: "First artist", track_total: "10" });
+    trackTags.set(files[1].path, { artist: "Second artist", track_total: "12" });
+    lookupCandidates = [onlineAlbum];
+    lookupRelease = {
+      ...onlineAlbum,
+      tracks: [{ title: "First", position: "1" }, { title: "Second", position: "1" }],
+      cover: null,
+    };
+    await drop(["/fixture"]);
+    click(button("Select all tracks"));
+    await tick();
+    click(button("Search online…"));
+    await tick();
+    click(root.querySelector(".lookup-candidate"));
+    await tick();
+    click(button("Apply to tag panel"));
+    await tick();
+    assert.equal(calls.some(([command]) => command === "write_tags_batch"), false);
+    click(button("Save"));
+    await tick();
+    const [, { paths, edits }] = calls.find(([command]) => command === "write_tags_batch");
+    assert.deepEqual(paths, files.map((file) => file.path));
+    assert.deepEqual(edits.album, { Set: onlineAlbum.title });
+    assert.deepEqual(edits.album_artist, { Set: onlineAlbum.artist });
+    assert.deepEqual(edits.year, { Set: "2001" });
+    assert.equal(edits.artist, "Unset");
+    assert.equal(edits.track_total, "Unset");
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("online artwork stays a front cover even while editing the back cover", async () => {
+  const dispose = await appFixture({ fileCount: 1 });
+  try {
+    trackTags.set(files[0].path, { track: "4" });
+    lookupCandidates = [onlineAlbum];
+    lookupRelease = {
+      ...onlineAlbum,
+      tracks: [{ title: "Track without a position", position: "" }],
+      cover: {
+        mime: "image/png",
+        picture_type: "CoverFront",
+        data_base64: "aW1hZ2U=",
+        width: null,
+        height: null,
+      },
+    };
+    await drop(["/fixture"]);
+    click(root.querySelector("tr[data-path] .fname"));
+    await tick();
+    input(root.querySelector(".tag-cover-role"), "CoverBack");
+    click(button("Search online…"));
+    await tick();
+    click(root.querySelector(".lookup-candidate"));
+    await tick();
+    click(root.querySelector(".lookup-track"));
+    click(button("Apply to tag panel"));
+    await tick();
+    assert.equal(root.querySelector(".tag-cover-role").value, "CoverFront");
+    click(button("Save"));
+    await tick();
+    const [, { edits }] = calls.find(([command]) => command === "write_tags_batch");
+    assert.deepEqual(edits.pictures.map((edit) => edit.Set.picture_type), ["CoverFront"]);
+    assert.deepEqual(edits.title, { Set: "Track without a position" });
+    assert.equal(edits.track, "Unset");
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("one tagged track does not imply a common MusicBrainz release for a selection", async () => {
+  const dispose = await appFixture({ fileCount: 2 });
+  try {
+    trackTags.set(files[0].path, { musicbrainz_release_id: onlineAlbum.id });
+    lookupCandidates = [onlineAlbum];
+    lookupRelease = { ...onlineAlbum, tracks: [], cover: null };
+    await drop(["/fixture"]);
+    click(button("Select all tracks"));
+    await tick();
+    click(button("Search online…"));
+    await tick();
+    assert.equal(calls.some(([command]) => command === "lookup_musicbrainz_detail"), false);
+    assert.ok(root.querySelector(".lookup-candidate"));
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("replacing a report closes the online result when the selection shrinks", async () => {
+  const dispose = await appFixture({ fileCount: 2 });
+  try {
+    lookupCandidates = [onlineAlbum];
+    lookupRelease = { ...onlineAlbum, tracks: [], cover: null };
+    await drop(["/fixture"]);
+    click(button("Select all tracks"));
+    await tick();
+    click(button("Search online…"));
+    await tick();
+    click(root.querySelector(".lookup-candidate"));
+    await tick();
+    assert.ok(button("Apply to tag panel"));
+
+    await drop(["/fixture/same-selection.json"]);
+    assert.ok(button("Apply to tag panel"));
+    assert.equal(calls.filter(([command]) => command === "lookup_musicbrainz").length, 1);
+
+    files = [files[1]];
+    await drop(["/fixture/replacement.json"]);
+
+    assert.ok(root.querySelector(".tag-panel"));
+    assert.deepEqual([...root.querySelectorAll("tr.selected")].map((row) => row.dataset.path), [
+      files[0].path,
+    ]);
+    assert.equal(root.querySelector(".lookup-inner"), null);
+    assert.equal(button("Save").disabled, true);
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("going back from a saved MusicBrainz release uses the current selection's query", async () => {
+  const dispose = await appFixture({ fileCount: 2 });
+  try {
+    trackTags.set(files[1].path, {
+      album: "Second release",
+      album_artist: "Release Artist",
+      musicbrainz_release_id: onlineAlbum.id,
+    });
+    lookupCandidates = [onlineAlbum];
+    lookupRelease = { ...onlineAlbum, tracks: [], cover: null };
+    await drop(["/fixture"]);
+    click(root.querySelectorAll("tr[data-path] .fname")[0]);
+    await tick();
+    click(button("Search online…"));
+    await tick();
+    const lookupInput = () => root.querySelector(".lookup-search-row input");
+    input(lookupInput(), "Previous search");
+    click(root.querySelector(".lookup-inner .cover-modal-close"));
+    await tick();
+    click(root.querySelectorAll("tr[data-path] .fname")[1]);
+    await tick();
+    click(button("Search online…"));
+    await tick();
+    click(button("Back to results"));
+    await tick();
+    assert.equal(lookupInput().value, "Release Artist Second release");
+    assert.equal(
+      calls.filter(([command]) => command === "lookup_musicbrainz").at(-1)[1].query,
+      "Release Artist Second release",
+    );
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("conversion waits until overlapping imports finish discovering all tracks", async () => {
+  const dispose = await appFixture();
+  let finishSlow;
+  try {
+    await drop(["/fixture"]);
+    click(root.querySelector('[title="Convert files…"]'));
+    await tick();
+    convertImportGates.set("/fixture/slow.flac", new Promise((resolve) => {
+      finishSlow = resolve;
+    }));
+    await drop(["/fixture/slow.flac"], 250);
+    await drop(["/fixture/fast.flac"], 250);
+    const convert = () => root.querySelector(".convert-panel-actions button");
+    assert.equal(convert().disabled, true);
+    assert.match(root.querySelector(".convert-drop-frame").textContent, /Looking for audio files/);
+
+    finishSlow();
+    await tick();
+    assert.equal(convert().disabled, false);
+    openResult = "/export";
+    click(convert());
+    await tick();
+    const [, { targets }] = calls.find(([command]) => command === "convert_files");
+    assert.deepEqual(targets.map(({ path }) => path).sort(), ["/fixture/fast.flac", "/fixture/slow.flac"]);
+  } finally {
+    finishSlow?.();
+    dispose();
+    await tick();
+  }
+});
+
+test("clearing the conversion list retires its pending imports", async () => {
+  const dispose = await appFixture();
+  let finishOld, finishNew;
+  try {
+    await drop(["/fixture"]);
+    click(root.querySelector('[title="Convert files…"]'));
+    await tick();
+    await drop(files.map(({ path }) => path), 250);
+    convertImportGates.set("/fixture/retired.flac", new Promise((resolve) => {
+      finishOld = resolve;
+    }));
+    await drop(["/fixture/retired.flac"], 250);
+    click(root.querySelector(".convert-panel .link-btn"));
+    convertImportGates.set("/fixture/new.flac", new Promise((resolve) => {
+      finishNew = resolve;
+    }));
+    await drop(["/fixture/new.flac"], 250);
+
+    finishOld();
+    await tick();
+    assert.equal(root.querySelectorAll(".convert-item").length, 0);
+    assert.match(root.querySelector(".convert-drop-frame").textContent, /Looking for audio files/);
+    finishNew();
+    await tick();
+    assert.deepEqual(
+      [...root.querySelectorAll(".convert-item-name")].map((element) => element.textContent.trim()),
+      ["new.flac"],
+    );
+  } finally {
+    finishOld?.();
+    finishNew?.();
+    dispose();
+    await tick();
+  }
+});
+
+for (const change of ["clear", "close", "format change"]) {
+  test(`a conversion picker cannot start a batch after ${change} on the panel`, async () => {
+    const dispose = await appFixture();
+    let chooseOutput;
+    try {
+      click(button("Convert files…"));
+      await tick();
+      await drop(files.map(({ path }) => path), 250);
+      const convert = () => root.querySelector(".convert-panel-actions button");
+      openResult = new Promise((resolve) => (chooseOutput = resolve));
+      click(convert());
+
+      if (change === "clear") click(root.querySelector(".convert-panel .link-btn"));
+      else if (change === "close") click(root.querySelector(".convert-panel-close"));
+      else input(root.querySelector(".convert-settings select"), "wav");
+      chooseOutput("/export");
+      await tick();
+      assert.equal(calls.some(([command]) => command === "convert_files"), false);
+
+      if (change === "close") {
+        assert.equal(root.querySelector(".convert-panel"), null);
+        click(button("Convert files…"));
+        await tick();
+      } else if (change === "clear") {
+        await drop(["/fixture/replacement.flac"], 250);
+      }
+      openResult = "/export";
+      click(convert());
+      await tick();
+      assert.equal(calls.filter(([command]) => command === "convert_files").length, 1);
+    } finally {
+      chooseOutput?.();
+      dispose();
+      await tick();
+    }
+  });
+}
+
+test("conversion waits for analysis even when the destination picker was already open", async () => {
+  const dispose = await appFixture();
+  let chooseOutput;
+  let finishScan;
+  try {
+    await drop(["/fixture"]);
+    click(root.querySelector('[title="Convert files…"]'));
+    await tick();
+    await drop(["/fixture/another.flac"], 250);
+    const convert = () => root.querySelector(".convert-panel-actions button");
+    assert.equal(convert().disabled, false);
+    openResult = new Promise((resolve) => (chooseOutput = resolve));
+    click(convert());
+    assert.equal(convert().disabled, true, "one picker owns the destination choice");
+
+    analysisGate = new Promise((resolve) => (finishScan = resolve));
+    await drop(["/fixture/recheck"]);
+    chooseOutput("/export");
+    await tick();
+    assert.equal(convert().disabled, true, "the native scan still owns the worker slot");
+    assert.equal(calls.some(([command]) => command === "convert_files"), false);
+
+    finishScan();
+    await tick();
+    assert.equal(convert().disabled, false);
+    openResult = "/export";
+    click(convert());
+    await tick();
+    assert.equal(calls.filter(([command]) => command === "convert_files").length, 1);
+  } finally {
+    chooseOutput?.();
+    finishScan?.();
+    dispose();
+    await tick();
+  }
+});
+
+test("a late conversion cancellation cannot stop the next audio import", async () => {
+  const dispose = await appFixture();
+  const summary = {
+    total: 1,
+    converted: 1,
+    failed: 0,
+    copied: 0,
+    output_root: "/export",
+    errors: [],
+    tag_warnings: [],
+  };
+  let finishConversion, acknowledgeCancellation;
+  try {
+    await drop(["/fixture"]);
+    click(button("Convert files…"));
+    await tick();
+    await drop(["/fixture/another.flac"], 250);
+    openResult = "/export";
+    conversionResult = new Promise((resolve) => (finishConversion = resolve));
+    cancelGate = new Promise((resolve) => (acknowledgeCancellation = resolve));
+    click(root.querySelector(".convert-panel-actions button"));
+    await tick();
+    const close = root.querySelector(".convert-panel-close");
+    assert.equal(close.disabled, true, "the running batch keeps its Cancel button accessible");
+    close.click();
+    assert.ok(root.querySelector(".convert-panel"));
+    click(button("Cancel"));
+
+    finishConversion(summary);
+    await tick();
+    await drop(["/fixture"]);
+    assert.equal(calls.filter(([command]) => command === "analyze_paths").length, 1);
+
+    acknowledgeCancellation();
+    await tick();
+    await drop(["/fixture"]);
+    assert.equal(calls.filter(([command]) => command === "analyze_paths").length, 2);
+  } finally {
+    finishConversion?.(summary);
+    acknowledgeCancellation?.();
+    dispose();
+    await tick();
+  }
+});
+
+test("companion copy errors stay visible even when every audio track converted", async () => {
+  const dispose = await appFixture();
+  try {
+    await drop(["/fixture"]);
+    click(root.querySelector('[title="Convert files…"]'));
+    await tick();
+    await drop(["/fixture/another.flac"], 250);
+    openResult = "/export";
+    conversionResult = {
+      total: 1,
+      converted: 1,
+      failed: 0,
+      copied: 1,
+      output_root: "/export",
+      errors: ["copy: /fixture/booklet.pdf → /export/booklet.pdf: Permission denied"],
+      tag_warnings: [],
+    };
+    click(root.querySelector(".convert-panel-actions button"));
+    await tick();
+
+    assert.match(root.querySelector(".toast.error").textContent, /Converted 1\/1.*companion copy incomplete/);
+    const details = root.querySelector(".convert-issues");
+    assert.equal(details.open, true);
+    assert.match(details.textContent, /booklet.pdf.*Permission denied/);
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("conversion pauses an opening preview once it starts and preserves the conversion result", async () => {
+  const dispose = await appFixture();
+  const summary = {
+    total: 1,
+    converted: 1,
+    failed: 0,
+    copied: 0,
+    output_root: "/export",
+    errors: ["copy: /fixture/booklet.pdf: Permission denied"],
+    tag_warnings: [],
+  };
+  let finishConversion;
+  const callsFor = (name) => calls.filter(([command]) => command === name).map(([, args]) => args);
+  try {
+    await drop(["/fixture"]);
+    click(button("Play"));
+    await tick();
+    assert.equal(callsFor("play_track").length, 1);
+    click(root.querySelector('[title="Convert files…"]'));
+    await tick();
+    await drop(["/fixture/another.flac"], 250);
+    openResult = "/export";
+    conversionResult = new Promise((resolve) => {
+      finishConversion = resolve;
+    });
+    click(root.querySelector(".convert-panel-actions button"));
+    await tick();
+    assert.equal(callsFor("convert_files").length, 1);
+    assert.deepEqual(callsFor("pause_playback"), []);
+
+    for (const listener of listeners.get("playback://started") ?? []) {
+      listener({ payload: { request_id: 42, transport: pcmTransport } });
+    }
+    await tick();
+    assert.deepEqual(callsFor("pause_playback"), [{ requestId: 42 }]);
+
+    finishConversion(summary);
+    await tick();
+    assert.deepEqual(callsFor("pause_playback"), [{ requestId: 42 }]);
+    assert.deepEqual(callsFor("resume_playback"), [{ requestId: 42 }]);
+    assert.match(root.querySelector(".toast.error")?.textContent ?? "", /companion copy incomplete/);
+  } finally {
+    finishConversion?.(summary);
+    dispose();
+    await tick();
+  }
+});
+
 test("native conversion and cover drops keep their separate targets", async () => {
   const dispose = await appFixture();
   try {
@@ -402,7 +2032,7 @@ test("ten thousand path-keyed rows stay bounded and keep an editor through cache
     await tick();
     assert.equal(root.querySelector(".fname-input"), editor);
     assert.equal(editor.value, "Kept draft");
-    fixture.scrollRef.current.scrollToPath(fixture.files.at(-1).path);
+    fixture.scrollRef.current.scrollToPath(fixture.files[199].path);
     await tick();
     assert.ok(root.querySelectorAll("tr[data-path]").length <= 60);
     assert.equal(root.querySelector(".fname-input"), editor);
@@ -414,6 +2044,43 @@ test("ten thousand path-keyed rows stay bounded and keep an editor through cache
     assert.equal(root.querySelector("tr[data-path]").dataset.path, fixture.files[0].path);
   } finally {
     fixture.dispose();
+  }
+});
+
+test("fifty thousand results stay navigable and artwork reads follow the mounted rows", async () => {
+  const dispose = await appFixture({ fileCount: 50000 });
+  try {
+    const last = files.at(-1);
+    trackTags.set(last.path, { artist: "Unique album artist for pagination" });
+    await drop(["/fixture"]);
+    assert.ok(root.querySelector("tr[data-path]"));
+    assert.ok(root.querySelectorAll("tr[data-path]").length <= 60);
+    const pagination = () => root.querySelector("nav[aria-label='Results pagination']");
+    assert.match(pagination().textContent, /1–200\s*\/\s*50,000/);
+    const page = pagination().querySelector("input");
+    input(page, "250");
+    page.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await tick();
+    assert.match(pagination().textContent, /49,801–50,000\s*\/\s*50,000/);
+    assert.equal(root.querySelector("tr[data-path]").getAttribute("aria-rowindex"), "49802");
+    assert.ok(button("Next page").disabled);
+
+    const reads = calls.filter(([command]) => command === "read_tags_batch").map(([, args]) => args);
+    const artwork = reads.filter((args) => args.includePictures !== false);
+    const metadata = reads.filter((args) => args.includePictures === false);
+    assert.ok(artwork.length > 0 && artwork.every((args) => args.paths.length <= 8));
+    assert.ok(metadata.length > 1 && metadata.every((args) => args.paths.length <= 256));
+
+    input(root.querySelector('input[placeholder="Filter…"]'), "Unique album artist for pagination");
+    await tick();
+    assert.equal(pagination(), null);
+    assert.equal(root.querySelector("tr[data-path]")?.dataset.path, last.path);
+    input(root.querySelector('input[placeholder="Filter…"]'), "");
+    await tick();
+    assert.match(pagination().textContent, /1–200\s*\/\s*50,000/);
+  } finally {
+    dispose();
+    await tick();
   }
 });
 
@@ -441,8 +2108,52 @@ test("bulk selection keeps mixed compilation state and serializes only the expli
   }
 });
 
-test("a completed rename preserves the selected identity and its tag panel", async () => {
+test("removing the row that holds album evidence keeps it on a remaining member", async () => {
   const dispose = await appFixture();
+  try {
+    const members = files.slice(0, 2).map((file) => file.path);
+    const proof = {
+      version: 1,
+      files: members.map((path) => ({ path })),
+      source_paths: members,
+      measurement: { integrated_lufs: -19, true_peak: 0.6 },
+    };
+    files[0] = { ...files[0], album_loudness: proof };
+    files[1] = {
+      ...files[1],
+      album_loudness: { version: 1, complete: false, error: "Previous measurement failed" },
+    };
+    await drop(["/fixture/report.json"]);
+    const rows = () => [...root.querySelectorAll("tr[data-path]")];
+    const column = [...root.querySelectorAll(".results th")].findIndex(
+      (header) => header.textContent.trim() === "Album LUFS",
+    );
+    assert.ok(column >= 0);
+    assert.deepEqual(rows().map((row) => row.cells[column].textContent), ["-19.0", "-19.0", "—"]);
+
+    click(rows()[0].querySelector(".rowdel button"));
+    await tick();
+    assert.deepEqual(rows().map((row) => row.cells[column].textContent), ["-19.0", "—"]);
+
+    saveResult = "/fixture/remaining.csv";
+    click(button("Save…"));
+    await tick();
+    const saved = calls.find(([name]) => name === "save_report_json")[1].report.files;
+    assert.equal(saved[0].path, members[1]);
+    assert.deepEqual(saved[0].album_loudness, proof);
+    assert.equal(saved[1].album_loudness, undefined);
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("a pending rename protects the list from an import using the old path", async () => {
+  const dispose = await appFixture();
+  let finishRename;
+  renameGate = new Promise((resolve) => (finishRename = resolve));
+  const scans = () => calls.filter(([command]) => command === "analyze_paths");
+  const rowPaths = () => [...root.querySelectorAll("tr[data-path]")].map((row) => row.dataset.path);
   try {
     await drop(["/fixture"]);
     const name = root.querySelector("tr[data-path] .fname");
@@ -457,8 +2168,317 @@ test("a completed rename preserves the selected identity and its tag panel", asy
     input(editor, "Renamed");
     editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     await tick();
-    assert.equal(root.querySelector("tr.selected").dataset.path, "/fixture/Renamed.flac");
+    assert.ok(calls.some(([command]) => command === "rename_file"));
+    dropHandler({ payload: { type: "enter", position: { x: 30, y: 30 }, paths: ["/extra"] } });
+    assert.match(root.querySelector(".drop-guard").textContent, /Renaming a file/);
+    await drop(["/extra"]);
+    assert.equal(scans().length, 1, "an import must wait for the rename");
+    assert.equal(button("Add titles…").disabled, true);
+
+    const previousPath = files[0].path;
+    const renamed = "/fixture/Renamed.flac";
+    files[0] = { ...files[0], path: renamed, file_name: "Renamed.flac" };
+    finishRename();
+    await tick();
+    assert.ok(rowPaths().includes(renamed));
+    assert.ok(!rowPaths().includes(previousPath));
+    files.push({ ...files[1], path: "/extra/New.flac", file_name: "New.flac" });
+    await drop(["/extra"]);
+    assert.ok(scans()[1][1].listed.some((file) => file.path === renamed));
+    assert.ok(rowPaths().includes("/extra/New.flac"));
+  } finally {
+    finishRename();
+    dispose();
+    await tick();
+  }
+});
+
+test("renaming a track cannot take the path of a missing report row", async () => {
+  const dispose = await appFixture();
+  try {
+    const original = files.map((file) => file.path);
+    missingFixtures.add(original[1]);
+    await drop(["/fixture/report.json"]);
+    const name = root.querySelector("tr[data-path] .fname");
+    for (const time of [1000, 2000]) {
+      const event = new MouseEvent("click", { bubbles: true });
+      Object.defineProperty(event, "timeStamp", { value: time });
+      name.dispatchEvent(event);
+      await tick();
+    }
+    const editor = root.querySelector(".fname-input");
+    assert.ok(editor);
+    input(editor, original[1].slice("/fixture/".length, -".flac".length));
+    editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await tick();
+
+    assert.deepEqual([...root.querySelectorAll("tr[data-path]")].map((row) => row.dataset.path), original);
+    assert.match(root.querySelector(".toast.error").textContent, /already listed/);
+    assert.ok(root.querySelector(".fname-input"), "the name stays editable after the refusal");
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("renaming a track preserves its selection, tags and historical album loudness in exports", async () => {
+  const dispose = await appFixture();
+  try {
+    const originalPaths = files.slice(0, 2).map((file) => file.path);
+    files[0] = {
+      ...files[0],
+      album_loudness: {
+        version: 1,
+        files: originalPaths.map((path) => ({ path })),
+        source_paths: originalPaths,
+        measurement: { integrated_lufs: -18.5, true_peak: 0.6 },
+      },
+    };
+    await drop(["/fixture"]);
+    const name = root.querySelectorAll("tr[data-path] .fname")[1];
+    for (const time of [1000, 2000]) {
+      const event = new MouseEvent("click", { bubbles: true });
+      Object.defineProperty(event, "timeStamp", { value: time });
+      name.dispatchEvent(event);
+      await tick();
+    }
+    const editor = root.querySelector(".fname-input");
+    assert.ok(editor);
+    input(editor, "Renamed");
+    editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await tick();
+    const renamed = "/fixture/Renamed.flac";
+    assert.equal(root.querySelector("tr.selected").dataset.path, renamed);
     assert.ok(root.querySelector(".tag-panel"));
+
+    saveResult = "/fixture/report.csv";
+    click(button("Save…"));
+    await tick();
+    for (const command of ["save_report_csv", "save_report_json"]) {
+      const exported = calls.find(([name]) => name === command)[1].report;
+      const album = exported.files[0].album_loudness;
+      assert.deepEqual(album.source_paths, [originalPaths[0], renamed]);
+      assert.deepEqual(album.files.map((file) => file.path), originalPaths);
+      assert.equal(album.measurement.integrated_lufs, -18.5);
+      assert.equal(album.historical, true);
+      assert.equal(exported.files[1].path, renamed);
+    }
+
+    await drop([renamed]);
+    const [, rescan] = calls.filter(([name]) => name === "analyze_paths").at(-1);
+    const previousAlbum = rescan.listed.find((file) => file.path === originalPaths[0]);
+    assert.equal(previousAlbum.has_album_evidence, true);
+    assert.equal(previousAlbum.album_loudness, undefined);
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("known missing paths survive unrelated removals and new audio imports", async () => {
+  const dispose = await appFixture();
+  try {
+    await drop(["/fixture"]);
+    missingFixtures.add(files[0].path);
+    click(button("Check that every listed file is still on disk"));
+    await tick();
+    const locate = () => button("Locate the 1 missing file in another folder");
+    assert.ok(locate());
+    click(root.querySelectorAll("tr[data-path] .rowdel button")[1]);
+    await tick();
+    assert.ok(locate(), "removing another track keeps the missing indicator");
+
+    const next = { ...files[2], path: "/extra/New.flac", file_name: "New.flac" };
+    analysisResult = {
+      report: { root: "/extra", files: [next], has_flac: true },
+      skipped: 0,
+      cancelled: false,
+      album_updates: {},
+    };
+    await drop(["/extra"]);
+    assert.ok(locate(), "adding an unrelated track keeps the missing indicator");
+    assert.equal(root.querySelectorAll("tr[data-path] .fname-missing").length, 1);
+    click(root.querySelector("tr[data-path] .rowdel button"));
+    await tick();
+    assert.equal(locate(), undefined);
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("reopening a report with identical paths checks for returning files", async () => {
+  const dispose = await appFixture();
+  try {
+    missingFixtures.add(files[0].path);
+    await drop(["/fixture/report.json"]);
+    const locate = () => button("Locate the 1 missing file in another folder");
+    assert.ok(locate());
+
+    calls.length = 0;
+    missingFixtures.clear();
+    await drop(["/fixture/report.json"]);
+    assert.equal(locate(), undefined);
+    assert.ok(calls.some(([command]) => command === "missing_paths"));
+    assert.ok(calls.some(([command, args]) =>
+      command === "read_tags_batch" && args.paths.includes(files[0].path),
+    ));
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("relocation exports the new filename and keeps album evidence historical", async () => {
+  const dispose = await appFixture({ fileCount: 2 });
+  try {
+    files[1] = {
+      ...files[1],
+      path: "/fixture/Track\\2.flac",
+      file_name: "Track\\2.flac",
+    };
+    const original = files.map((file) => file.path);
+    files[0] = {
+      ...files[0],
+      album_loudness: {
+        version: 1,
+        files: original.map((path) => ({ path })),
+        source_paths: original,
+        measurement: { integrated_lufs: -18.5 },
+      },
+    };
+    const moved = "/new/Archive\\Part/Track\\2.FLAC";
+    missingFixtures = new Set([original[1]]);
+    relocationFixtures = [{ from: original[1], to: moved }];
+    await drop(["/fixture/report.json"]);
+    openResult = "/new";
+    click(button("Locate the 1 missing file in another folder"));
+    await tick();
+
+    const rows = [...root.querySelectorAll("tr[data-path]")];
+    assert.deepEqual(rows.map((row) => row.dataset.path), [original[0], moved]);
+    assert.match(rows[1].querySelector(".fname").textContent, /Track\\2\.FLAC/);
+    click(button("Write the current listing back over the report it was loaded from"));
+    await tick();
+
+    const exported = calls.find(([name]) => name === "save_report_json")[1].report;
+    assert.equal(exported.files[1].file_name, "Track\\2.FLAC");
+    const proof = exported.files[0].album_loudness;
+    assert.deepEqual(proof.source_paths, [original[0], moved]);
+    assert.deepEqual(proof.files.map((file) => file.path), original);
+    assert.equal(proof.historical, true);
+    assert.equal(proof.measurement.integrated_lufs, -18.5);
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("rescanning a relocated album member retires the proof held by a different folder", async () => {
+  const dispose = await appFixture({ fileCount: 2 });
+  try {
+    const original = files.map((file) => file.path);
+    files[0] = {
+      ...files[0],
+      album_loudness: {
+        version: 1,
+        files: original.map((path) => ({ path })),
+        source_paths: original,
+        measurement: { integrated_lufs: -19, true_peak: 0.6 },
+      },
+    };
+    const moved = "/new/Archive/track-1.flac";
+    missingFixtures.add(original[1]);
+    relocationFixtures = [{ from: original[1], to: moved }];
+    await drop(["/fixture/report.json"]);
+    openResult = "/new";
+    click(button("Locate the 1 missing file in another folder"));
+    await tick();
+    const albumColumn = [...root.querySelectorAll("thead th")].findIndex(
+      (header) => header.textContent.trim() === "Album LUFS",
+    );
+    const levels = () => [...root.querySelectorAll("tr[data-path]")]
+      .map((row) => row.cells[albumColumn].textContent);
+    assert.deepEqual(levels(), ["-19.0", "-19.0"]);
+
+    analysisResult = {
+      report: { root: "/new/Archive", files: [{ ...files[1], path: moved }], has_flac: true },
+      skipped: 0,
+      cancelled: false,
+      album_updates: {},
+    };
+    await drop([moved]);
+
+    assert.deepEqual(levels(), ["—", "—"]);
+    saveResult = "/fixture/updated.csv";
+    click(button("Save…"));
+    await tick();
+    const saved = calls.find(([name]) => name === "save_report_json")[1].report.files;
+    assert.ok(saved.every((file) => file.album_loudness == null));
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("resetting a tag draft also discards a pending cover import", async () => {
+  const dispose = await appFixture();
+  let finish;
+  try {
+    await drop(["/fixture"]);
+    click(root.querySelector("tr[data-path] .fname"));
+    await tick();
+    const title = [...root.querySelectorAll(".tag-field")]
+      .find((field) => field.textContent.includes("Title"))
+      .querySelector("input");
+    input(title, "Unsaved");
+    nextCover = new Promise((resolve) => (finish = resolve));
+    await drop(["/fixture/cover.png"], 150);
+    assert.ok(root.querySelector(".tag-cover-overlay .spinner"));
+    assert.equal(button("Save").disabled, true, "the current cover has not finished loading");
+
+    click(button("Reset"));
+    assert.equal(root.querySelector(".tag-cover-overlay"), null);
+    finish({
+      mime: "image/png",
+      data_base64: "AA==",
+      size_bytes: 2,
+      width: 1,
+      height: 1,
+      picture_type: "CoverFront",
+    });
+    await tick();
+    assert.equal(title.value, tag.title);
+    assert.equal(root.querySelector(".tag-cover-frame img"), null);
+    assert.equal(button("Save").disabled, true);
+  } finally {
+    finish?.();
+    dispose();
+    await tick();
+  }
+});
+
+test("a partial tag save explains the failed file and keeps the edit available", async () => {
+  const dispose = await appFixture({ fileCount: 2 });
+  try {
+    await drop(["/fixture"]);
+    click(button("Select all tracks"));
+    await tick();
+    const title = [...root.querySelectorAll(".tag-field")]
+      .find((field) => field.textContent.includes("Title"))
+      .querySelector("input");
+    input(title, "Retry title");
+    tagWriteResult = {
+      total: 2,
+      written: 1,
+      failed: 1,
+      errors: ["track-1.flac: permission denied"],
+    };
+    click(button("Save"));
+    await tick();
+    assert.match(root.querySelector(".toast.error").textContent, /1\/2 tracks updated.*track-1\.flac: permission denied/);
+    assert.equal(title.value, "Retry title");
+    assert.equal(button("Save").disabled, false);
   } finally {
     dispose();
     await tick();
@@ -496,6 +2516,251 @@ test("an artwork read from a retired selection cannot stage a cover on its succe
   }
 });
 
+test("an artwork read failure stays silent after the tag panel closes", async () => {
+  const dispose = await appFixture({ fileCount: 1 });
+  let failRead;
+  try {
+    await drop(["/fixture"]);
+    click(root.querySelector("tr[data-path] .fname"));
+    await tick();
+    nextCover = new Promise((_, reject) => {
+      failRead = reject;
+    });
+    await drop(["/fixture/cover.png"], 150);
+    assert.ok(calls.some(([command]) => command === "read_cover_image"));
+    click(button("Close (deselect)"));
+    await tick();
+    assert.equal(root.querySelector(".tag-panel"), null);
+    failRead(Error("retired cover read"));
+    await tick();
+    assert.doesNotMatch(root.textContent, /retired cover read/);
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("extracting multiple covers keeps their original role if the picker changes", async () => {
+  const dispose = await appFixture({ fileCount: 1 });
+  let finishFirst;
+  try {
+    trackTags.set(files[0].path, {
+      pictures: ["AA==", "AQ=="].map((data_base64) => ({
+        mime: "image/png",
+        data_base64,
+        picture_type: "CoverFront",
+        width: 1,
+        height: 1,
+        size_bytes: 1,
+      })),
+    });
+    coverExtraction = ({ index }) =>
+      index === 1
+        ? new Promise((resolve) => {
+            finishFirst = resolve;
+          })
+        : "/fixture/cover-2.png";
+    await drop(["/fixture"]);
+    click(root.querySelector("tr[data-path] .fname"));
+    await tick();
+    click(root.querySelector('button[title^="Extract all 2 Front cover"]'));
+    await tick();
+    input(root.querySelector(".tag-cover-role"), "CoverBack");
+    finishFirst("/fixture/cover.png");
+    await tick();
+    assert.deepEqual(
+      calls.filter(([command]) => command === "extract_cover_art")
+        .map(([, args]) => [args.index, args.pictureType]),
+      [[1, "CoverFront"], [2, "CoverFront"]],
+    );
+  } finally {
+    finishFirst?.("/fixture/cover.png");
+    dispose();
+    await tick();
+  }
+});
+
+test("the report dialog preserves literal backslashes in a Unix folder", async () => {
+  const dispose = await appFixture();
+  try {
+    const dir = "/fixture/Disc\\One";
+    files = files.map((file) => ({ ...file, path: dir + "/" + file.file_name }));
+    await drop([dir]);
+    click(button("Save…"));
+    await tick();
+    assert.equal(lastSaveOptions.defaultPath, "/fixture/Disc\\One/Disc\\One.csv");
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("a failed native save dialog shows the error before any report is written", async () => {
+  const dispose = await appFixture();
+  try {
+    await drop(["/fixture"]);
+    saveResult = new Error("Save dialog unavailable");
+    click(button("Save…"));
+    await tick();
+    assert.match(root.querySelector(".toast.error").textContent, /Save dialog unavailable/);
+    assert.ok(!calls.some(([name]) => name.startsWith("save_report_")));
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("an in-place report update prevents overlapping writes from toolbar and native menu", async () => {
+  const dispose = await appFixture();
+  let finishUpdate;
+  try {
+    await drop(["/fixture/report.json"]);
+    const update = button("Write the current listing back over the report it was loaded from");
+    const writes = () => calls.filter(([command]) => command.startsWith("save_report_"));
+    jsonExportGate = new Promise((resolve) => (finishUpdate = resolve));
+    saveResult = "/fixture/report.json";
+    click(update);
+    await tick();
+    assert.equal(writes().length, 1);
+
+    click(update);
+    click(button("Save…"));
+    for (const listener of listeners.get("menu://action") ?? []) {
+      listener({ payload: "export_json" });
+    }
+    await tick();
+    assert.equal(writes().length, 1);
+    assert.equal(update.disabled, true);
+    assert.equal(button("Save…").disabled, true);
+
+    finishUpdate();
+    await tick();
+    assert.equal(update.disabled, false);
+    click(update);
+    await tick();
+    assert.equal(writes().length, 2);
+  } finally {
+    finishUpdate?.();
+    await tick();
+    dispose();
+    await tick();
+  }
+});
+
+test("combined report export acknowledges the saved CSV if JSON export fails", async () => {
+  const dispose = await appFixture();
+  try {
+    await drop(["/fixture"]);
+    saveResult = "/fixture/report.csv";
+    jsonExportError = "JSON report exceeds the 64 MiB import limit.";
+    click(button("Save…"));
+    await tick();
+    assert.match(root.querySelector(".toast.error").textContent, /CSV saved.*JSON report exceeds/);
+    const writes = calls.filter(([name]) => name.startsWith("save_report_"));
+    assert.deepEqual(writes.map(([name]) => name), ["save_report_csv", "save_report_json"]);
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("reports and playlists export the full list in the active table sort order", async () => {
+  const dispose = await appFixture();
+  try {
+    files[0] = { ...files[0], file_name: "C Folk.flac" };
+    files[1] = { ...files[1], file_name: "A Jazz.flac" };
+    files[2] = { ...files[2], file_name: "B Folk.flac" };
+    await drop(["/fixture/report.json"]);
+    const sortFile = root.querySelector("thead .th-sort");
+    assert.equal(sortFile.textContent.trim(), "File");
+    click(sortFile);
+    input(root.querySelector('input[placeholder="Filter…"]'), "Folk");
+    assert.deepEqual(
+      [...root.querySelectorAll("tr[data-path]")].map((row) => row.dataset.path),
+      [files[2].path, files[0].path],
+    );
+    saveResult = "/fixture/sorted.csv";
+    click(button("Save…"));
+    await tick();
+    for (const listener of listeners.get("menu://action") ?? []) listener({ payload: "export_m3u" });
+    await tick();
+    click(button("Write the current listing back over the report it was loaded from"));
+    await tick();
+
+    const expected = [files[1].path, files[2].path, files[0].path];
+    const exports = calls
+      .filter(([name]) => ["save_report_csv", "save_report_json", "save_playlist"].includes(name));
+    assert.deepEqual(exports.map(([name]) => name), ["save_report_csv", "save_report_json", "save_playlist", "save_report_json"]);
+    for (const [command, args] of exports) {
+      const entries = command === "save_playlist" ? args.entries : args.report.files;
+      assert.deepEqual(entries.map((file) => file.path), expected, command);
+    }
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("an extended playlist waits for tags already being read and uses their titles", async () => {
+  const dispose = await appFixture({ fileCount: 2 });
+  let finishTags;
+  try {
+    tagReadGate = new Promise((resolve) => (finishTags = resolve));
+    trackTags.set(files[0].path, { title: "First title", artist: "First artist" });
+    trackTags.set(files[1].path, { title: "Second title", artist: "Second artist" });
+    await drop(["/fixture"]);
+    assert.equal(calls.filter(([command]) => command === "read_tags_batch").length, 1);
+
+    saveResult = "/fixture/album.m3u8";
+    for (const listener of listeners.get("menu://action") ?? []) {
+      listener({ payload: "export_m3u_extended" });
+    }
+    await tick();
+    assert.equal(calls.some(([command]) => command === "save_playlist"), false);
+
+    finishTags();
+    await tick();
+    const [, { entries, format }] = calls.find(([command]) => command === "save_playlist");
+    assert.equal(format, "Extended");
+    assert.deepEqual(entries.map(({ title, artist }) => [title, artist]), [
+      ["First title", "First artist"],
+      ["Second title", "Second artist"],
+    ]);
+    assert.equal(calls.filter(([command]) => command === "read_tags_batch").length, 1);
+  } finally {
+    finishTags?.();
+    await tick();
+    dispose();
+    await tick();
+  }
+});
+
+test("a renamed loose track supplies its new name to the export dialog", async () => {
+  const dispose = await appFixture({ fileCount: 1 });
+  try {
+    await drop([files[0].path]);
+    const cell = root.querySelector("tr[data-path] .fname");
+    for (const time of [1000, 2000]) {
+      const event = new MouseEvent("click", { bubbles: true });
+      Object.defineProperty(event, "timeStamp", { value: time });
+      cell.dispatchEvent(event);
+      await tick();
+    }
+    const editor = root.querySelector(".fname-input");
+    assert.ok(editor);
+    input(editor, "New name");
+    editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await tick();
+
+    click(button("Save…"));
+    await tick();
+    assert.equal(lastSaveOptions.defaultPath, "/fixture/New name.csv");
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
 test("a native export captures manual order before the destination picker yields", async () => {
   let dispose, reorder;
   const before = actual.fixtureFiles(3).reverse();
@@ -505,12 +2770,13 @@ test("a native export captures manual order before the destination picker yields
     reorder = setOrder;
     return actual.useExports({
       report: { root: "/fixture", files: before, has_flac: true },
+      reportPath: null,
       get orderedFiles() {
         return order();
       },
       targets: ["/fixture"],
       busy: false,
-      tags: new Map(),
+      playlistTags: async () => new Map(),
       onToast() {},
     });
   });
@@ -555,6 +2821,32 @@ test("toggling a column retains the menu checkbox and its keyboard focus", async
   }
 });
 
+test("the playback tooltip reports the opened PCM rates and updates after a stream reopen", async () => {
+  const dispose = await appFixture();
+  const status = () => root.querySelector(".playback-output-status");
+  const opened = (request_id, output_rate) => {
+    for (const listener of listeners.get("playback://started") ?? []) {
+      listener({ payload: { request_id, transport: { mode: "pcm", source_rate: 44100, output_rate } } });
+    }
+  };
+  try {
+    await drop(["/fixture"]);
+    click(button("Play"));
+    await tick();
+    opened(42, 48000);
+    assert.equal(status().textContent, "Playing PCM");
+    assert.match(status().title, /Source PCM: 44\.1 kHz\nOutput stream: 48 kHz\nApp resampling: Yes/);
+
+    click(button("Pause"));
+    opened(42, 44100);
+    opened(41, 96000);
+    assert.equal(status().textContent, "Paused PCM");
+    assert.match(status().title, /Source PCM: 44\.1 kHz\nOutput stream: 44\.1 kHz\nApp resampling: No/);
+  } finally {
+    dispose();
+  }
+});
+
 test("refreshing DAC choices retains the saved device when it becomes available", async () => {
   const fixture = actual.mountOutput(root);
   try {
@@ -566,6 +2858,33 @@ test("refreshing DAC choices retains the saved device when it becomes available"
     ]);
     await tick();
     assert.equal(select.value, "saved-dac");
+  } finally {
+    fixture.dispose();
+  }
+});
+
+test("changing the integer output revokes the DoP confirmation for the previous DAC", async () => {
+  const fixture = actual.mountOutput(root);
+  try {
+    const mode = root.querySelector('select[aria-label="Playback output"]');
+    input(mode, "integer");
+    const integerOutput = root.querySelector('select[aria-label="Integer PCM output"]');
+    assert.equal(integerOutput.value, "saved-dac");
+
+    fixture.update([
+      { id: "other-dac", name: "Other DAC" },
+      { id: "saved-dac", name: "Saved DAC" },
+    ]);
+    await tick();
+    assert.equal(integerOutput.value, "saved-dac");
+
+    input(mode, "dop");
+    assert.equal(root.querySelector(".playback-output-confirm input").checked, true);
+    input(mode, "integer");
+    input(root.querySelector('select[aria-label="Integer PCM output"]'), "other-dac");
+    input(mode, "dop");
+    assert.equal(root.querySelector('select[aria-label="DoP DAC"]').value, "other-dac");
+    assert.equal(root.querySelector(".playback-output-confirm input").checked, false);
   } finally {
     fixture.dispose();
   }
@@ -602,7 +2921,7 @@ test("keyboard and background media commands share playback while editors keep t
     await tick();
     assert.equal(plays().length, 1);
     assert.equal(plays()[0][1].path, files[0].path);
-    emit("playback://started", { request_id: 42, transport: { mode: "pcm" } });
+    emit("playback://started", { request_id: 42, transport: pcmTransport });
     key(root, " ");
     await tick();
     assert.equal(calls.filter(([name]) => name === "pause_playback").length, 1);
@@ -623,7 +2942,7 @@ test("keyboard and background media commands share playback while editors keep t
     key(root, "ArrowRight", { ctrlKey: true });
     await tick();
     assert.equal(plays().at(-1)[1].path, files[1].path);
-    emit("playback://started", { request_id: 42, transport: { mode: "pcm" } });
+    emit("playback://started", { request_id: 42, transport: pcmTransport });
     key(root, "ArrowLeft", { metaKey: true });
     await tick();
     assert.equal(plays().at(-1)[1].path, files[0].path);

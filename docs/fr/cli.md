@@ -79,9 +79,9 @@ flaccompagnon "Music/Album" --json "Music/Album/FlacCompagnon.json"
 
 `--json` exige un **chemin de fichier avec l’extension `.json`**, pas seulement un dossier ou une option sans valeur. Le dossier parent doit déjà exister. Les résultats valides de fichiers inchangés sont réutilisés. `--force` refait les analyses et remplace le rapport sélectionné. Un JSON de destination invalide nécessite cette option. Un seul rapport regroupe tous les fichiers audio sélectionnés : `--json-layout album` ou `--json-layout artist` permet de créer un rapport par album.
 
-Les destinations qui sont des liens symboliques ou des fichiers spéciaux sont refusées, même avec `--force`. Les rapports sont remplacés de façon atomique : un échec d’écriture ne tronque pas le rapport précédent. L’import accepte uniquement des fichiers ordinaires de 64 Mio au maximum ; les JSON voisins non exploitables sont ignorés pendant la recherche de résultats en cache.
+Les destinations qui sont des liens symboliques ou des fichiers spéciaux sont refusées, même avec `--force`. Les rapports sont remplacés de façon atomique : un échec d’écriture ne tronque pas le rapport précédent. Les rapports JSON sont limités à 64 Mio à l’import comme à l’export. La CLI les enregistre sans indentation si cela permet de respecter la limite. La recherche de résultats en cache ignore les JSON voisins inutilisables.
 
-Le schéma est le format complet et versionné `flaccompagnon-report` de l’application. Déposez le JSON sur sa liste de résultats pour rouvrir l’analyse sans redécoder le son. Le rapport est un instantané : il ne s’actualise pas après une modification du son et ses chemins peuvent devenir obsolètes après un déplacement. Consultez les [empreintes de fichiers](fingerprints.md) pour les possibilités et limites d’identification.
+Le schéma est le format complet et versionné `flaccompagnon-report` de l’application. Déposez le JSON sur sa liste de résultats pour rouvrir l’analyse sans redécoder le son. Les rapports enregistrent les chemins audio absolus, même si vous analysez un chemin relatif comme `./Album`. Le rapport est un instantané : il ne s’actualise pas après une modification du son et ses chemins peuvent devenir obsolètes après un déplacement. Consultez les [empreintes de fichiers](fingerprints.md) pour les possibilités et limites d’identification.
 
 Un export JSON exige toujours toutes les analyses. Pour afficher les mesures complètes tout en les enregistrant, utilisez `--show-results` :
 
@@ -141,7 +141,7 @@ flaccompagnon [OPTIONS] <FILE|FOLDER>...
 | `1`  | Échec du traitement, de l’écriture du rapport ou d’au moins un fichier audio |
 | `2`  | Arguments de commande invalides                                              |
 
-Une détection d’authenticité ou un événement de clipping ne provoque **pas** le code 1. Un script doit consulter les résultats JSON pour réagir à ces observations. Un rapport peut contenir des lignes en erreur et être écrit avant la sortie avec le code 1. Sa seule existence ne garantit donc pas la réussite.
+Une détection d’authenticité ou un événement de clipping ne provoque **pas** le code 1. Un script doit consulter les résultats JSON pour réagir à ces observations. Un rapport peut être écrit avant une sortie avec le code 1. Une erreur de contrôle d’intégrité FLAC renvoie ce code même quand les autres mesures ont abouti.
 
 ## Compiler et utiliser la bibliothèque Rust
 
@@ -166,7 +166,7 @@ flaccompagnon "Musique/Album" --json "Musique/Album/rapport.json"
 
 ## Réutiliser ou refaire une analyse
 
-Les résultats réussis présents dans les rapports d’album ou de leur dossier parent sont réutilisés lorsque le chemin, la taille et la date de modification correspondent. Cela fonctionne aussi sans option d’enregistrement. Les fichiers nouveaux, modifiés ou précédemment en erreur sont analysés.
+Les résultats réussis présents dans les rapports d’album ou de leur dossier parent sont réutilisés lorsque le chemin, la taille et l’horodatage complet correspondent. Un rapport qui ne conserve que les secondes reste lisible et ses pistes sont réanalysées. Cela fonctionne aussi sans option d’enregistrement. Les fichiers nouveaux, modifiés ou précédemment en erreur sont analysés.
 
 ```sh
 flaccompagnon "Musique/Groupe" --json-layout album --force
@@ -176,4 +176,4 @@ flaccompagnon "Musique/Groupe" --json-layout album --force
 
 Aède accepte les mêmes options `--force`, `--show-results` et `--json-layout album|artist` avec `aede analyze`. `--json` conserve l’enregistrement dans chaque album.
 
-La vérification MD5 reconnaît le FLAC natif et le FLAC dans Ogg (`.oga`/`.ogg`) par leur codec réel. Les profils FLAC 32 bits qualifiés réutilisent le même vérificateur entier lorsque le lecteur d’analyse fusionné ne les prend pas en charge. Un Ogg Vorbis/Opus ne possède pas de signature MD5 FLAC.
+La vérification MD5 reconnaît le FLAC natif et le FLAC dans Ogg (`.oga`/`.ogg`) par leur codec réel. Lorsqu’elle est activée, la CLI vérifie aussi un FLAC dont l’ancien rapport indiquait seulement la présence de la signature. Les profils FLAC 32 bits qualifiés réutilisent le même vérificateur entier lorsque le lecteur d’analyse fusionné ne les prend pas en charge. Un Ogg Vorbis/Opus ne possède pas de signature MD5 FLAC.

@@ -1,6 +1,27 @@
 use super::*;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+
+#[test]
+fn a_second_batch_cannot_clear_the_running_batches_cancellation() {
+    let state = BatchState {
+        status: AtomicU8::new(IDLE),
+    };
+    state.cancel();
+    let first = state.start().unwrap();
+    assert!(!first.cancelled());
+    assert!(state.start().is_err());
+
+    state.cancel();
+    assert!(first.cancelled());
+    assert!(state.start().is_err());
+    assert!(first.cancelled());
+    drop(first);
+
+    let next = state.start().unwrap();
+    assert!(!next.cancelled());
+}
 
 /// Create an empty file (and any missing parent). Empty is fine: nothing
 /// here decodes anything — `is_supported_audio` only looks at the
@@ -130,19 +151,23 @@ fn every_item_is_processed_exactly_once() {
 /// no gaps and no repeats — that count drives the progress bar, so a
 /// duplicate would make it stall and a gap would make it jump.
 #[test]
-fn progress_is_reported_once_per_item_with_a_complete_count() {
+fn progress_callbacks_are_delivered_in_completion_count_order() {
     let items: Vec<usize> = (0..64).collect();
     let seen = std::sync::Mutex::new(Vec::new());
     parallel_map_ordered(
         &items,
         || false,
         |i| *i,
-        |done, _| seen.lock().expect("not poisoned").push(done),
+        |done, _| {
+            if done == 1 {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            seen.lock().expect("not poisoned").push(done);
+        },
     )
     .expect("not cancelled");
 
-    let mut seen = seen.into_inner().expect("not poisoned");
-    seen.sort_unstable();
+    let seen = seen.into_inner().expect("not poisoned");
     assert_eq!(seen, (1..=64).collect::<Vec<_>>());
 }
 
@@ -212,4 +237,27 @@ fn display_root_follows_the_first_target_only() {
         "the file came first, so its parent wins"
     );
     assert_eq!(display_root(&[]), "");
+}
+
+#[test]
+fn cancelling_retains_completed_items_and_drops_interrupted_items() {
+    let stop = AtomicBool::new(false);
+    let items = [0, 1, 2, 3];
+    let seen = std::sync::Mutex::new(Vec::new());
+    let completed = parallel_map_completed(
+        &items,
+        || stop.load(Ordering::SeqCst),
+        |&item| {
+            if item == 0 {
+                stop.store(true, Ordering::SeqCst);
+                Some(item)
+            } else {
+                None
+            }
+        },
+        |done, item| seen.lock().unwrap().push((done, *item)),
+    );
+
+    assert_eq!(completed, [0]);
+    assert_eq!(seen.into_inner().unwrap(), [(1, 0)]);
 }

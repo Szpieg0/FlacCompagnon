@@ -108,6 +108,26 @@ fn equally_plausible_tracks_are_left_missing() {
 }
 
 #[test]
+fn two_missing_tracks_never_claim_the_same_destination() {
+    let missing = vec![
+        "/old/Album A/Intro.flac".into(),
+        "/old/Album B/Intro.flac".into(),
+        "/old/Album B/Other.flac".into(),
+    ];
+    let got = match_moved_files(
+        &missing,
+        &paths(&["/new/Album C/Intro.flac", "/new/Album B/Other.flac"]),
+    );
+    assert_eq!(
+        got,
+        vec![Relocation {
+            from: "/old/Album B/Other.flac".into(),
+            to: "/new/Album B/Other.flac".into(),
+        }]
+    );
+}
+
+#[test]
 fn a_windows_report_can_be_relocated_on_another_platform() {
     let missing = vec!["C:\\Music\\Album\\TRACK.FLAC".into()];
     let got = match_moved_files(
@@ -116,4 +136,22 @@ fn a_windows_report_can_be_relocated_on_another_platform() {
     );
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].to, "/new/Album/track.flac");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_posix_backslash_in_a_file_name_cannot_match_an_unrelated_basename() {
+    let source = r"/old/Album/Duet\Live.flac";
+    let moved = r"/new/Album/Duet\Live.flac";
+    let decoy = "/new/Album/Duet/Live.flac";
+    let missing = vec![source.into()];
+
+    assert!(match_moved_files(&missing, &paths(&[decoy])).is_empty());
+    assert_eq!(
+        match_moved_files(&missing, &paths(&[decoy, moved])),
+        vec![Relocation {
+            from: source.into(),
+            to: moved.into(),
+        }]
+    );
 }

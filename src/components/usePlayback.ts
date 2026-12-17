@@ -63,12 +63,12 @@ export function usePlayback(
     setActiveQueue(null);
     void api.stopPlayback().catch((error) => onToast()(String(error), "error"));
   };
-  const startTrack = async (path: string) => {
+  const startTrack = async (path: string, startSeconds?: number) => {
     const opening: NowPlaying = { path, requestId: null, transport: null };
     current.current = opening;
     setNowPlaying(opening);
     setPaused(false);
-    setPosition(0);
+    setPosition(startSeconds ?? 0);
     pending.current.clear();
     const settings = { ...outputRef.current };
     if (settings.profile_json) {
@@ -96,7 +96,7 @@ export function usePlayback(
     const result = await requests.current.run(async (isCurrent) => {
       await readiness.current.wait();
       if (!isCurrent()) throw new Error("Playback request was superseded.");
-      return api.playTrack(path, settings);
+      return api.playTrack(path, settings, startSeconds);
     });
     if (result.status === "superseded" || !result.isCurrent()) return;
     if (result.status === "success") {
@@ -113,8 +113,13 @@ export function usePlayback(
     }
   };
   const play = async (path: string) => {
-    setActiveQueue(effectiveQueue(orderRef.current, selectedRef.current));
+    setActiveQueue(effectiveQueue(orderRef.current, selectedRef.current, path));
     await startTrack(path);
+  };
+  // A bounded inspection must not advance into the next song on natural completion.
+  const audition = async (path: string, startSeconds?: number) => {
+    setActiveQueue([path]);
+    await startTrack(path, startSeconds);
   };
   const togglePlay = (path: string) => {
     if (current.current?.path === path) {
@@ -135,6 +140,13 @@ export function usePlayback(
     const target = queue[index + delta];
     if (target) void startTrack(target);
   };
+  // Only a natural end can repeat an excerpt. Stop and device errors also
+  // clear nowPlaying, so observing that signal alone would restart on failure.
+  let onEnd: ((path: string) => boolean) | undefined;
+  const observeEnd = (listener: (path: string) => boolean) => {
+    onEnd = listener;
+    return () => { if (onEnd === listener) onEnd = undefined; };
+  };
   const handleEvent = (event: PlaybackEvent) => {
     const playing = current.current;
     if (!playing) return;
@@ -154,6 +166,7 @@ export function usePlayback(
       onToast()(event.payload.message, "error");
       return;
     }
+    if (onEnd?.(playing.path)) return;
     const queue = activeQueueRef.current;
     const index = queue?.indexOf(playing.path) ?? -1;
     const next = index === -1 ? undefined : queue?.[index + 1];
@@ -207,6 +220,8 @@ export function usePlayback(
     },
     play,
     togglePlay,
+    audition,
+    observeEnd,
     stopIfPlaying,
     stop,
     stepQueue,

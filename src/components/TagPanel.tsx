@@ -1,5 +1,5 @@
 import { Button } from "@phemios/ui";
-import { createComputed, createMemo, createSignal, on, onMount } from "solid-js";
+import { createComputed, createMemo, createSignal, on, onCleanup } from "solid-js";
 import type { MutableRef } from "../handles";
 import { bindHandle } from "../handles";
 // The tag panel: everything about the tags of the currently selected rows.
@@ -17,7 +17,6 @@ import type { CoverArt as CoverArtData, LookupRelease, TagSet } from "../types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { CoverArt } from "./CoverArt";
 import { CoverModal } from "./CoverModal";
-import { DraftRevision } from "./draftRevision";
 import { ExtendedTagsModal } from "./ExtendedTagsModal";
 import { IconButton } from "./IconButton";
 import { LatestRequest } from "./latestRequest";
@@ -58,6 +57,10 @@ export interface TagPanelProps {
   formats: string[];
   coverDragOver: boolean;
   discogsCredential: DiscogsCredential;
+  /// A scan may still read the selected files while their staged edits are visible.
+  savingBlocked: boolean;
+  readingTags?: boolean;
+  limitedArtwork?: boolean;
   onClose: () => void;
   onSaved: (paths: string[]) => void;
   onToast: (msg: string, kind?: "info" | "error") => void;
@@ -77,23 +80,14 @@ export function TagPanel(props: TagPanelProps) {
   const [coverLoading, setCoverLoading] = createSignal(false);
   const [deleteCoverOpen, setDeleteCoverOpen] = createSignal(false);
   const [pictureType, setPictureType] = createSignal("CoverFront");
-  const coverScope = {
-    current: new DraftRevision(JSON.stringify([props.selectedPaths, pictureType()])),
+  const coverRequest = new LatestRequest();
+  const cancelCoverImport = () => {
+    coverRequest.cancel();
+    setCoverLoading(false);
   };
-  const coverRequest = { current: new LatestRequest() };
-  onMount(() => {
-    () => coverRequest.current.cancel();
-  });
+  onCleanup(() => coverRequest.cancel());
   createComputed(
-    on(
-      () => JSON.stringify([props.selectedPaths, pictureType()]),
-      () => {
-        if (coverScope.current.setScope(JSON.stringify([props.selectedPaths, pictureType()]))) {
-          coverRequest.current.cancel();
-          setCoverLoading(false);
-        }
-      },
-    ),
+    on(() => JSON.stringify([props.selectedPaths, pictureType()]), cancelCoverImport, { defer: true }),
   );
   const editor = useTagEditor({
     get paths() {
@@ -109,13 +103,19 @@ export function TagPanel(props: TagPanelProps) {
       return props.onToast;
     },
   });
+  const resetDraft = () => {
+    cancelCoverImport();
+    editor.reset();
+  };
+  const canSave = () =>
+    !props.savingBlocked && !props.readingTags && editor.dirty && !editor.saving && !coverLoading();
   const covers = createMemo(() => distinctCovers(props.tagSets, pictureType()));
   const extended = createMemo(() => extendedRows(props.tagSets));
   // What the "Extended tags (N)" button's count shows — the base rows with
   // whatever's already staged in `editor.extraEdits` overlaid, so an add or
   // remove made in the pop-in is reflected immediately, not just after Save.
   const effectiveExtended = createMemo(() => applyExtraEdits(extended(), editor.extraEdits));
-  const releaseId = createMemo(() => commonReleaseId(props.tagSets));
+  const releaseId = createMemo(() => commonReleaseId(props.tagSets, props.selectedPaths.length));
   // The selected type shows its own staged image or deletion immediately;
   // edits to other types stay in the buffer without changing this view.
   const shownCovers = createMemo(() => {
@@ -127,15 +127,9 @@ export function TagPanel(props: TagPanelProps) {
     props.handleRef,
     (() => ({
       async importCover(read: Promise<CoverArtData>) {
-        const scope = coverScope.current.capture();
         setCoverLoading(true);
-        const result = await coverRequest.current.run(() => read);
-        if (
-          result.status === "superseded" ||
-          !result.isCurrent() ||
-          !coverScope.current.isCurrent(scope)
-        )
-          return;
+        const result = await coverRequest.run(() => read);
+        if (!result.isCurrent() || result.status === "superseded") return;
         setCoverLoading(false);
         if (result.status === "success") editor.stageCover(result.value, pictureType());
         else throw result.error;
@@ -143,9 +137,7 @@ export function TagPanel(props: TagPanelProps) {
       isDirty() {
         return editor.dirty;
       },
-      discardEdits() {
-        editor.reset();
-      },
+      discardEdits: resetDraft,
     }))(),
   );
   // Export every distinct image of the selected type into the selection's
@@ -154,11 +146,12 @@ export function TagPanel(props: TagPanelProps) {
   const extractCovers = async (toExtract: CoverArtData[]) => {
     const dir = commonDir(props.selectedPaths);
     if (!dir || toExtract.length === 0) return;
+    const role = pictureType();
     try {
       const written: string[] = [];
       for (let i = 0; i < toExtract.length; i++) {
         const c = toExtract[i];
-        written.push(await api.extractCoverArt(dir, c.mime, c.data_base64, pictureType(), i + 1));
+        written.push(await api.extractCoverArt(dir, c.mime, c.data_base64, role, i + 1));
       }
       props.onToast(
         written.length === 1
@@ -173,19 +166,20 @@ export function TagPanel(props: TagPanelProps) {
     const patch: Partial<Record<TagTextField, string>> = {
       album: release.title,
       album_artist: release.artist,
-      artist: release.artist,
     };
     if (release.year) patch.year = release.year;
-    if (release.tracks.length > 0) patch.track_total = String(release.tracks.length);
-    if (trackIndex != null) {
-      const track = release.tracks[trackIndex];
-      if (track) {
-        patch.title = track.title;
-        patch.track = track.position;
-      }
+    const track = trackIndex == null ? undefined : release.tracks[trackIndex];
+    if (track) {
+      patch.title = track.title;
+      if (track.position.trim()) patch.track = track.position;
     }
     editor.setFields(patch);
-    if (release.cover) editor.stageCover(release.cover, pictureType());
+    if (release.cover) {
+      cancelCoverImport();
+      const role = release.cover.picture_type;
+      editor.stageCover(release.cover, role);
+      setPictureType(role);
+    }
   };
   const taggable = createMemo(() => props.tagSets.length > 0);
   return (
@@ -222,7 +216,10 @@ export function TagPanel(props: TagPanelProps) {
 
       <div class="tag-panel-body">
         <TagPictureWarnings tagSets={props.tagSets} />
-        {taggable() ? (
+        {props.limitedArtwork && <p class="muted">Artwork previews cover a subset of this selection.</p>}
+        {props.readingTags ? (
+          <p class="muted" role="status">Reading tags for the selection…</p>
+        ) : taggable() ? (
           <TagFields
             values={editor.values}
             onFieldChange={editor.setField}
@@ -240,16 +237,18 @@ export function TagPanel(props: TagPanelProps) {
       <div class="tag-panel-actions">
         <Button
           class="btn btn-ghost"
-          disabled={!editor.dirty || editor.saving}
-          onClick={editor.reset}
+          disabled={(!editor.dirty && !coverLoading()) || editor.saving}
+          onClick={resetDraft}
           tone="ghost"
         >
           Reset
         </Button>
         <Button
           class="btn"
-          disabled={!editor.dirty || editor.saving}
-          onClick={editor.save}
+          disabled={!canSave()}
+          onClick={() => {
+            if (canSave()) void editor.save();
+          }}
           tone="primary"
         >
           Save
@@ -263,6 +262,7 @@ export function TagPanel(props: TagPanelProps) {
         confirmLabel="Delete"
         danger
         onConfirm={() => {
+          cancelCoverImport();
           editor.clearCover(pictureType());
           setDeleteCoverOpen(false);
         }}
@@ -289,7 +289,10 @@ export function TagPanel(props: TagPanelProps) {
         onClose={() => setLookupOpen(false)}
         selectedPaths={props.selectedPaths}
         existingReleaseId={releaseId()}
-        prefill={{ artist: editor.values.artist.value, album: editor.values.album.value }}
+        prefill={{
+          artist: editor.values.album_artist.value || editor.values.artist.value,
+          album: editor.values.album.value,
+        }}
         discogsCredential={props.discogsCredential}
         onApply={applyLookup}
         onToast={props.onToast}

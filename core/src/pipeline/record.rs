@@ -15,13 +15,17 @@ use crate::types::{ClippingInfo, FileAnalysis};
 
 /// The record we can already fill in before decoding anything, so an
 /// unreadable file still produces a useful row.
-pub(super) fn skeleton(path: &Path, fingerprints: bool) -> FileAnalysis {
+pub(super) fn skeleton(
+    path: &Path,
+    fingerprints: bool,
+    cancelled: &dyn Fn() -> bool,
+) -> (FileAnalysis, Option<std::fs::Metadata>) {
     // Read once, up front, from the filesystem: available even for a file
     // whose audio fails to decode, so an unreadable track still reports an
     // honest size (and modification time) in the table. One `metadata` call
     // rather than two separate ones for size and mtime.
     let meta = std::fs::metadata(path);
-    let digest = fingerprints.then(|| crate::hash::file_digest(path));
+    let digest = fingerprints.then(|| crate::hash::file_digest_cancellable(path, cancelled));
     // A fingerprints-only request has no later decoder to report read failures.
     let error = meta.as_ref().err().map(ToString::to_string).or_else(|| {
         digest
@@ -32,13 +36,9 @@ pub(super) fn skeleton(path: &Path, fingerprints: bool) -> FileAnalysis {
     let meta = meta.ok();
     let digest = digest.and_then(Result::ok);
     let size_bytes = meta.as_ref().map(|m| m.len()).unwrap_or(0);
-    let modified_unix = meta.as_ref().and_then(|m| m.modified().ok()).and_then(|t| {
-        t.duration_since(std::time::UNIX_EPOCH)
-            .ok()
-            .and_then(|d| i64::try_from(d.as_secs()).ok())
-    });
+    let modified = meta.as_ref().and_then(crate::source_modified_time);
 
-    FileAnalysis {
+    let result = FileAnalysis {
         album_loudness: None,
         decoder_provenance: Some(crate::provenance::DECODER_PROVENANCE.into()),
         analyses_run: None,
@@ -57,7 +57,10 @@ pub(super) fn skeleton(path: &Path, fingerprints: bool) -> FileAnalysis {
         duration_secs: 0.0,
         size_bytes,
         bitrate_kbps: None, // filled in once `duration_secs` is known — see `analyze_file`
-        modified_unix,
+        lossy_bandwidth_checked: false,
+        lossy_bandwidth_hint: None,
+        modified_unix: modified.map(|(seconds, _)| seconds),
+        modified_subsec_nanos: modified.map(|(_, nanos)| nanos),
         detections: Detections::not_analyzed(),
         cutoff_hz: None,
         cutoff_ratio: None,
@@ -87,7 +90,8 @@ pub(super) fn skeleton(path: &Path, fingerprints: bool) -> FileAnalysis {
         file_md5: digest.as_ref().map(|d| d.md5.clone()),
         file_crc32: digest.as_ref().map(|d| d.crc32.clone()),
         error,
-    }
+    };
+    (result, meta)
 }
 
 /// Average bitrate in kbps from the file's own size and duration — see

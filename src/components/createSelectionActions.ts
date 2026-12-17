@@ -18,29 +18,32 @@ export function createSelectionActions({
   setEditingPath,
 }: Options) {
   const [pendingAction, setPendingAction] = createSignal<(() => void) | null>(null);
-  const guard = (run: () => void, discards = true) => {
+  const guardTagDraft = (run: () => void, discards = true) => {
     if (discards && tagPanelRef.current?.isDirty()) setPendingAction(() => run);
     else run();
   };
-  const guardedSelectRow = (path: string, event: SelectionModifiers) => {
+  const guardedSelectRow = (path: string, event: SelectionModifiers, onSelected?: () => void) => {
     const unchanged =
       !event.shiftKey &&
       !event.metaKey &&
       !event.ctrlKey &&
       selection.selectedPaths.length === 1 &&
       selection.selectedPaths[0] === path;
-    guard(() => selection.selectRow(path, event), !unchanged);
+    guardTagDraft(() => {
+      selection.selectRow(path, event);
+      onSelected?.();
+    }, !unchanged);
   };
   const guardedSelectAll = () => {
-    if (orderedPaths().length) guard(selection.selectAll);
+    if (orderedPaths().length) guardTagDraft(selection.selectAll);
   };
   const guardedDeselectAll = () => {
-    if (selection.selectedPaths.length) guard(selection.clearSelection);
+    if (selection.selectedPaths.length) guardTagDraft(selection.clearSelection);
   };
   const guardedInvertSelection = () => {
-    if (orderedPaths().length) guard(selection.invertSelection);
+    if (orderedPaths().length) guardTagDraft(selection.invertSelection);
   };
-  const guardedStartRename = (path: string) => guard(() => setEditingPath(path));
+  const guardedStartRename = (path: string) => guardTagDraft(() => setEditingPath(path));
   const cancelRename = () => setEditingPath(null);
   const confirmPendingAction = () => {
     const pending = pendingAction();
@@ -52,6 +55,7 @@ export function createSelectionActions({
   };
   return {
     pendingAction,
+    guardTagDraft,
     setPendingAction,
     guardedSelectRow,
     guardedSelectAll,

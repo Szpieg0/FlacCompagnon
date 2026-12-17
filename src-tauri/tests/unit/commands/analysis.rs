@@ -1,0 +1,201 @@
+use super::*;
+
+fn evidence(path: &Path, has_album_evidence: bool) -> ListedEvidence {
+    let metadata = path.metadata().unwrap();
+    let (seconds, nanos) = core::source_modified_time(&metadata).unwrap();
+    ListedEvidence {
+        size_bytes: metadata.len(),
+        modified_unix: Some(seconds),
+        modified_subsec_nanos: Some(nanos),
+        analysis_failed: false,
+        format: "FLAC".into(),
+        codec: None,
+        channels: 2,
+        declared_bits: Some(24),
+        decoder_provenance: None,
+        lossy_bandwidth_checked: false,
+        has_album_evidence,
+    }
+}
+
+#[test]
+fn rescanning_a_folder_only_schedules_files_missing_from_the_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = dir.path().join("old.flac");
+    let new = dir.path().join("new.flac");
+    std::fs::write(&old, []).unwrap();
+    std::fs::write(&new, []).unwrap();
+    let targets = [dir.path().to_str().unwrap().to_string()];
+
+    assert_eq!(
+        analysis_paths(
+            &targets,
+            &HashMap::from([(old.clone(), evidence(&old, true))]),
+            true,
+            &|| false,
+        )
+        .unwrap(),
+        (vec![new.clone()], 1)
+    );
+    assert_eq!(
+        analysis_paths(
+            &targets,
+            &HashMap::from([
+                (old.clone(), evidence(&old, true)),
+                (new.clone(), evidence(&new, true))
+            ]),
+            true,
+            &|| false,
+        )
+        .unwrap(),
+        (vec![], 2)
+    );
+}
+
+#[test]
+fn cancelling_while_checking_existing_tracks_does_not_schedule_a_partial_scan() {
+    let dir = tempfile::tempdir().unwrap();
+    let track = dir.path().join("track.flac");
+    std::fs::write(&track, []).unwrap();
+    let targets = [track.to_str().unwrap().to_string()];
+    let listed = HashMap::from([(track.clone(), evidence(&track, true))]);
+    let checks = std::cell::Cell::new(0);
+    let callback = |stop| {
+        checks.set(checks.get() + 1);
+        checks.get() >= stop
+    };
+    assert!(core::gather_targets_cancellable(&targets, true, &|| callback(usize::MAX)).is_some());
+    let first_existing_track = checks.replace(0) + 1;
+
+    let plan = analysis_paths(&targets, &listed, true, &|| callback(first_existing_track)).unwrap();
+    assert_eq!(plan, (vec![], 0));
+}
+
+#[test]
+fn desktop_reschedules_legacy_lossy_rows_without_repeating_a_completed_bandwidth_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let track = dir.path().join("track.mp3");
+    std::fs::write(&track, []).unwrap();
+    let mut previous = evidence(&track, true);
+    previous.codec = Some("MP3".into());
+    let mut listed = HashMap::from([(track.clone(), previous)]);
+    let targets = [track.to_str().unwrap().to_string()];
+
+    assert_eq!(
+        analysis_paths(&targets, &listed, true, &|| false).unwrap(),
+        (vec![track.clone()], 0)
+    );
+    listed.get_mut(&track).unwrap().lossy_bandwidth_checked = true;
+    assert_eq!(
+        analysis_paths(&targets, &listed, true, &|| false).unwrap(),
+        (vec![], 1)
+    );
+}
+
+#[test]
+fn desktop_reanalyzes_an_unchanged_track_measured_with_a_superseded_decoder() {
+    let dir = tempfile::tempdir().unwrap();
+    let track = dir.path().join("track.wv");
+    std::fs::write(&track, []).unwrap();
+    let mut previous = evidence(&track, false);
+    previous.format = "WavPack".into();
+    previous.codec = Some("WavPack".into());
+    previous.declared_bits = None;
+    let mut listed = HashMap::from([(track.clone(), previous)]);
+    let targets = [track.to_str().unwrap().to_string()];
+
+    assert_eq!(
+        analysis_paths(&targets, &listed, true, &|| false).unwrap(),
+        (vec![track.clone()], 0)
+    );
+    listed.get_mut(&track).unwrap().decoder_provenance =
+        Some(core::provenance::DECODER_PROVENANCE.into());
+    assert_eq!(
+        analysis_paths(&targets, &listed, true, &|| false).unwrap(),
+        (vec![], 1)
+    );
+}
+
+#[test]
+fn same_size_edit_within_one_second_is_scheduled_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let track = dir.path().join("track.flac");
+    std::fs::write(&track, b"before").unwrap();
+    let file = std::fs::File::options().write(true).open(&track).unwrap();
+    let set_time = |nanos| {
+        let time = std::time::UNIX_EPOCH + std::time::Duration::new(1_700_000_000, nanos);
+        file.set_times(std::fs::FileTimes::new().set_modified(time))
+            .unwrap();
+    };
+    set_time(100_000_000);
+    let listed = HashMap::from([(track.clone(), evidence(&track, true))]);
+    let targets = [dir.path().to_str().unwrap().to_string()];
+
+    assert_eq!(
+        analysis_paths(&targets, &listed, true, &|| false).unwrap(),
+        (vec![], 1)
+    );
+
+    std::fs::write(&track, b"edited").unwrap();
+    set_time(200_000_000);
+    assert_eq!(
+        analysis_paths(&targets, &listed, true, &|| false).unwrap(),
+        (vec![track], 0)
+    );
+}
+
+#[test]
+fn a_seconds_only_report_does_not_hide_a_same_size_edit_in_the_same_second() {
+    let dir = tempfile::tempdir().unwrap();
+    let track = dir.path().join("track.flac");
+    let write_at = |bytes: &[u8], nanos| {
+        std::fs::write(&track, bytes).unwrap();
+        let time = std::time::UNIX_EPOCH + std::time::Duration::new(1_700_000_000, nanos);
+        std::fs::File::options()
+            .write(true)
+            .open(&track)
+            .unwrap()
+            .set_times(std::fs::FileTimes::new().set_modified(time))
+            .unwrap();
+    };
+    write_at(b"before", 100_000_000);
+    let mut previous = evidence(&track, false);
+    previous.modified_subsec_nanos = None;
+    write_at(b"edited", 200_000_000);
+
+    let targets = [track.to_str().unwrap().to_string()];
+    let listed = HashMap::from([(track.clone(), previous)]);
+    assert_eq!(
+        analysis_paths(&targets, &listed, true, &|| false).unwrap(),
+        (vec![track], 0)
+    );
+}
+
+#[test]
+fn desktop_import_measures_track_lufs_and_retires_only_the_changed_album_proof() {
+    let dir = tempfile::tempdir().unwrap();
+    let album = dir.path().join("Album");
+    let other_album = dir.path().join("Other");
+    std::fs::create_dir(&album).unwrap();
+    std::fs::create_dir(&other_album).unwrap();
+    let first = album.join("01.mp3");
+    let second = album.join("02.mp3");
+    let other = other_album.join("01.mp3");
+    let reference = include_bytes!("../../../../core/tests/fixtures/lossy-bandwidth/full-320.mp3");
+    for path in [&first, &second, &other] {
+        std::fs::write(path, reference).unwrap();
+    }
+    let track = analyze_track(&second, &ScanOptions::default(), &|| false).unwrap();
+    assert!(track.integrated_lufs.is_some());
+    assert!(track.album_loudness.is_none());
+    let listed = HashMap::from([
+        (first.clone(), evidence(&first, true)),
+        (other.clone(), evidence(&other, true)),
+    ]);
+
+    assert!(invalidate_album_evidence(&[], &listed).is_empty());
+    assert_eq!(
+        invalidate_album_evidence(&[track], &listed),
+        HashMap::from([(first.to_str().unwrap().into(), None)])
+    );
+}

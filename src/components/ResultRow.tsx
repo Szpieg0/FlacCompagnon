@@ -43,6 +43,7 @@ export interface ResultRowProps {
   /// read-only (not `disabled`: a disabled input forces a blur in most
   /// browsers, which would fire `onCancelRename` mid-request).
   renameBusy: boolean;
+  trackActionsDisabled: boolean;
   /// The file is no longer at `file.path`. Frontend-only, never part of the
   /// analysis or of any export — see useMissingFiles.ts.
   missing: boolean;
@@ -63,6 +64,7 @@ export interface ResultRowProps {
   /// from them. A dedicated handle removes the ambiguity: it's the only
   /// place the cursor changes, and the only place a drag can start.
   onMouseDown: (ev: MouseEvent) => void;
+  onInspect: () => void;
   onRowClick: (ev: MouseEvent) => void;
 }
 /// Row buttons must not also start a drag or change the selection, so they
@@ -116,13 +118,14 @@ export function ResultRow(props: ResultRowProps) {
     <td class="thumb">
       <button
         class={props.playing ? "play-btn playing" : "play-btn"}
+        disabled={props.trackActionsDisabled}
         title={
           props.playing ? (props.playingRequestId == null ? "Cancel opening" : "Stop") : "Play"
         }
         onMouseDown={stop}
         onClick={(ev) => {
           stop(ev);
-          props.onTogglePlay();
+          if (!props.trackActionsDisabled) props.onTogglePlay();
         }}
       >
         {url() ? (
@@ -166,6 +169,7 @@ export function ResultRow(props: ResultRowProps) {
         icon={<Trash2 size={14} strokeWidth={1.6} />}
         title="Remove this row"
         variant="danger"
+        disabled={props.trackActionsDisabled}
         onMouseDown={stop}
         onClick={(ev) => {
           stop(ev);
@@ -181,6 +185,11 @@ export function ResultRow(props: ResultRowProps) {
       aria-rowindex={props.rowIndex}
       class={rowClass(props.selected, props.dragging, props.dropEdge)}
       onClick={props.onRowClick}
+      onDblClick={(event) => {
+        if (event.button || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+        if ((event.target as Element).closest("button, a, input, select, textarea, .drag-handle")) return;
+        props.onInspect();
+      }}
     >
       {dragHandleCell()}
       {revealCell()}

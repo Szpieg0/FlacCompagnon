@@ -65,6 +65,24 @@ test("overlapping tag reads request each path only once, including duplicate inp
   assert.equal(snapshot().covers.get("b"), null);
 });
 
+test("an export keeps its pending tags after the listing that requested them is replaced", async () => {
+  const { cache, reads, snapshot } = cacheFixture();
+  cache.retain(new Set(["a", "b"]));
+  const prefetch = cache.fetchMissing(["a", "b"]);
+  const playlist = cache.readSnapshot(["a"]);
+  assert.equal(reads.length, 1);
+
+  cache.retain(new Set(["c"]));
+  reads[0].resolve([
+    { path: "a", tags: tags("Captured title") },
+    { path: "b", tags: tags("Other title") },
+  ]);
+
+  assert.deepEqual([...(await playlist)], [["a", tags("Captured title")]]);
+  await prefetch;
+  assert.equal(snapshot().tags.has("a"), false);
+});
+
 test("an old tag response cannot overwrite freshly saved tags and artwork", async () => {
   const { cache, reads, snapshot } = cacheFixture();
   const old = cache.fetchMissing(["a"]);
@@ -241,6 +259,26 @@ test("presence reset suppresses late errors and stale missing paths", async () =
   assert.equal(errors.length, 0);
   assert.equal(snapshot().checking, false);
   assert.equal(snapshot().missing.size, 0);
+});
+
+test("a changed listing retains known missing rows and discards a pending check", async () => {
+  const { presence, reads, reappeared, snapshot } = presenceFixture();
+  const first = presence.check(["a", "b"]);
+  reads[0].resolve(["a", "b"]);
+  await first;
+
+  const retired = presence.check(["a", "b"]);
+  presence.retain(["b", "c"]);
+  assert.deepEqual([...snapshot().missing], ["b"]);
+  assert.equal(snapshot().checking, false);
+  reads[1].resolve(["a"]);
+  assert.equal(await retired, null);
+  assert.deepEqual([...snapshot().missing], ["b"]);
+
+  const fresh = presence.check(["b", "c"]);
+  reads[2].resolve([]);
+  await fresh;
+  assert.deepEqual(reappeared, [["b"]]);
 });
 
 test("only returning files still in the listing invalidate their tags, exactly once", async () => {

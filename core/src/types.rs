@@ -124,12 +124,21 @@ pub struct FileAnalysis {
     /// when the duration isn't known (e.g. analysis failed before decoding).
     #[serde(default)]
     pub bitrate_kbps: Option<u32>,
+    /// Whether this result evaluated the MP3/AAC bandwidth check, even without a hint.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lossy_bandwidth_checked: bool,
+    /// Optional bandwidth hint based on encoded audio packets, separate from authenticity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lossy_bandwidth_hint: Option<crate::analysis::lossy::BandwidthHint>,
     /// Filesystem modification time, as a Unix timestamp (seconds since the
     /// epoch) — read alongside `size_bytes`, from the same `fs::metadata`
     /// call. `None` if the file's metadata couldn't be read, or the platform
     /// doesn't report a modification time.
     #[serde(default)]
     pub modified_unix: Option<i64>,
+    /// Subsecond portion of the source timestamp for recognizing edits within one second.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified_subsec_nanos: Option<u32>,
 
     /// The three authenticity detections (upscaling / upsampling / transcoding).
     pub detections: crate::analysis::detections::Detections,

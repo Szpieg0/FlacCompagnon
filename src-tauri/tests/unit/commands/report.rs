@@ -23,6 +23,28 @@ fn a_hostile_extension_cannot_survive() {
 }
 
 #[test]
+fn updating_an_open_report_preserves_the_original_json_extension() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Album.JSON");
+    let mut report = FolderReport {
+        root: "/old".into(),
+        files: Vec::new(),
+        has_flac: false,
+    };
+    core::report::write_json(&path, &report).unwrap();
+    report.root = "/new".into();
+
+    let written = tauri::async_runtime::block_on(save_report_json(
+        path.to_string_lossy().into_owned(),
+        report,
+    ))
+    .unwrap();
+
+    assert_eq!(Path::new(&written), path);
+    assert_eq!(core::report::read_json(&path).unwrap().root, "/new");
+}
+
+#[test]
 fn rejects_a_destination_with_no_file_name() {
     assert!(stem_with_ext("", "csv").is_err());
     assert!(stem_with_ext("/", "csv").is_err());
@@ -58,4 +80,33 @@ fn an_audio_destination_name_cannot_overwrite_the_original_track() {
     .unwrap();
     assert!(dir.path().join("track.json").exists());
     assert_eq!(std::fs::read(audio).unwrap(), b"original audio");
+}
+
+#[test]
+fn a_playlist_with_a_multiline_path_preserves_the_existing_export() {
+    use flaccompagnon_services::playlist::{PlaylistEntry, PlaylistFormat};
+
+    let dir = tempfile::tempdir().unwrap();
+    for (ext, format) in [
+        ("m3u", PlaylistFormat::Simple),
+        ("m3u8", PlaylistFormat::Extended),
+    ] {
+        let path = dir.path().join("album").with_extension(ext);
+        std::fs::write(&path, "original playlist\n").unwrap();
+        let result = tauri::async_runtime::block_on(save_playlist(
+            path.to_string_lossy().into_owned(),
+            vec![PlaylistEntry {
+                path: "/music/first line\nsecond line.flac".into(),
+                duration_secs: 42.0,
+                title: None,
+                artist: None,
+            }],
+            format,
+        ));
+        assert!(result.unwrap_err().contains("line break"));
+        assert_eq!(
+            std::fs::read_to_string(path).unwrap(),
+            "original playlist\n"
+        );
+    }
 }

@@ -2,7 +2,7 @@
 
 The **CLI** is FlacCompagnon without the graphical window: type a command in Terminal or PowerShell, give it a file or folder, and read the results there. It uses the same Rust analysis engine and the same JSON report schema as the desktop app. It reads your audio without changing it.
 
-When only `-a flac-md5` is selected without `--json` or `--json-layout`, the CLI decodes and verifies FLAC integrity only. It skips spectral analyses, transcoding detection and whole-file fingerprints. A failed MD5 comparison or decode returns a nonzero exit status. Other explicit selections also run only their requested measurements. JSON output keeps the complete analysis. Native and Ogg FLAC are admitted by their actual codec, including `.oga`/`.ogg` files. Qualified 32-bit native FLAC uses the same original-integer verifier when the fused analysis reader cannot decode it. Integrity-only checks always call the Rust `flaccompagnon-core` verifier; an installed `flac` executable is not invoked.
+When only `-a flac-md5` is selected without `--json` or `--json-layout`, the CLI decodes and verifies FLAC integrity only. It skips spectral analyses, transcoding detection and whole-file fingerprints. A failed MD5 comparison or decode returns a nonzero exit status. Other explicit selections also run only their requested measurements. JSON output keeps the complete analysis. Native and Ogg FLAC are admitted by their actual codec, including `.oga`/`.ogg` files. When verification is enabled, the CLI checks a retained FLAC whose report only recorded the presence of a signature. Qualified 32-bit native FLAC uses the same original-integer verifier when the fused analysis reader cannot decode it. Integrity-only checks always call the Rust `flaccompagnon-core` verifier; an installed `flac` executable is not invoked.
 
 ## Install and check
 
@@ -79,9 +79,9 @@ flaccompagnon "Music/Album" --json "Music/Album/FlacCompagnon.json"
 
 `--json` requires a **file path with a `.json` extension**, not just a folder or a flag. The parent folder must already exist. Valid measurements in existing reports are reused when audio size and modification time agree. Add `--force` to reanalyze and replace the chosen report. A malformed destination requires `--force`. This command produces one report covering all selected audio files; use `--json-layout album` or `--json-layout artist` to split several albums into separate reports.
 
-Symbolic links and special files are refused as destinations, even with `--force`. Reports are replaced atomically, so a failed write does not truncate the previous report. Imports accept regular files up to 64 MiB; unusable neighbouring JSON files are skipped during cache discovery.
+Symbolic links and special files are refused as destinations, even with `--force`. Reports are replaced atomically, so a failed write does not truncate the previous report. JSON reports are limited to 64 MiB at import and export. The CLI saves reports without indentation when that brings them within the limit. Cache discovery skips unusable neighbouring JSON files.
 
-The schema is the desktop app's complete, versioned `flaccompagnon-report` format. Drop the JSON onto the desktop results list to reopen the saved analysis without re-decoding the audio. A report is a snapshot: it does not update itself after audio is edited, and saved paths can become stale when files move. See [file fingerprints](fingerprints.md) for identity and relocation limits.
+The schema is the desktop app's complete, versioned `flaccompagnon-report` format. Drop the JSON onto the desktop results list to reopen the saved analysis without re-decoding the audio. Saved reports store absolute audio paths, including when you scan a relative path such as `./Album`. A report is a snapshot: it does not update itself after audio is edited, and saved paths can become stale when files move. See [file fingerprints](fingerprints.md) for identity and relocation limits.
 
 JSON exports always require all analyses. To display the complete measurements while saving them, use `--show-results`:
 
@@ -141,7 +141,7 @@ flaccompagnon [OPTIONS] <FILE|FOLDER>...
 | `1`  | Processing, report writing or one or more audio files failed |
 | `2`  | Invalid command-line arguments                               |
 
-An authenticity finding or a clipping event does **not** cause exit code 1. Inspect the JSON results if a script needs to react to those findings. A report may contain error entries and still be written before the process exits with code 1. Do not treat its existence alone as success.
+An authenticity finding or a clipping event does **not** cause exit code 1. Inspect the JSON results if a script needs to react to those findings. A report may contain error entries and still be written before the process exits with code 1. This includes a FLAC integrity check error even if the remaining measurements succeeded. Do not treat its existence alone as success.
 
 ## Build from source and use the Rust library
 
@@ -165,6 +165,6 @@ flaccompagnon "Music/Album" --show-results
 
 `album` saves `<album>.json` inside each album folder; `artist` saves the same separate album reports in their parent folder. Audio files are grouped by directory; numbered `CD`, `Disc` and `Disk` subfolders share their parent album. This filesystem grouping does not use tags. `--json-layout` enables saving and cannot be combined with `--json PATH` or `--analysis`.
 
-Even without saving, existing FlacCompagnon reports beside albums or in their parent folders can supply successful results. Files absent from reports, changed files and previous errors are analyzed. Reports are snapshots checked by path, size and modification time; use `--force` if those metadata stayed unchanged despite an audio edit or to recompute with a newer engine. `--analysis` also enables terminal results and filters their fields.
+Even without saving, existing FlacCompagnon reports beside albums or in their parent folders can supply successful results. Files absent from reports, changed files and previous errors are analyzed. Cached measurements require a matching path, size and full modification timestamp. Reports that store only whole seconds stay readable and are refreshed when their tracks are analyzed. Use `--force` if the metadata stayed unchanged despite an audio edit or to recompute with a newer engine. `--analysis` also enables terminal results and filters their fields.
 
 Aède accepts the same `--force`, `--show-results` and `--json-layout album|artist` options for `aede analyze`; `--json` retains its default album placement.

@@ -12,13 +12,9 @@ use std::{
 
 use flaccompagnon_core::{self as core, FolderReport};
 
-/// Swap `dest`'s extension for `ext`, keeping its stem and parent folder.
-///
-/// Defense in depth, shared by every save-to-disk command below: the
-/// extension actually written is always forced here from what the command
-/// means to produce, never trusted from the frontend — so a compromised
-/// frontend can't use one of these commands to write a file of any other
-/// type than the one its name promises.
+/// Give `dest` the extension for the requested format. An existing matching
+/// extension keeps its spelling so an opened report can be updated in place
+/// on case-sensitive volumes.
 fn stem_with_ext(dest: &str, ext: &str) -> Result<PathBuf, String> {
     let path = Path::new(dest);
     let stem = path
@@ -26,6 +22,12 @@ fn stem_with_ext(dest: &str, ext: &str) -> Result<PathBuf, String> {
         .and_then(|s| s.to_str())
         .filter(|s| !s.is_empty())
         .ok_or_else(|| "Invalid destination file name.".to_string())?;
+    if path
+        .extension()
+        .is_some_and(|existing| existing.eq_ignore_ascii_case(ext))
+    {
+        return Ok(path.to_path_buf());
+    }
     Ok(path
         .parent()
         .unwrap_or_else(|| Path::new(""))
@@ -102,10 +104,10 @@ pub async fn save_playlist(
     };
     let out_path = stem_with_ext(&dest, ext)?;
 
-    let content = flaccompagnon_services::playlist::build_playlist(&entries, format);
     let written = out_path.to_string_lossy().to_string();
     tauri::async_runtime::spawn_blocking(move || {
-        core::report::write_atomic_bytes(&out_path, content.as_bytes()).map_err(|e| e.to_string())
+        flaccompagnon_services::playlist::write_playlist(&out_path, &entries, format)
+            .map_err(|error| error.to_string())
     })
     .await
     .map_err(|e| e.to_string())??;

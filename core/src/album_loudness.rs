@@ -2,7 +2,7 @@
 use crate::{AnalysisSelection, FileAnalysis};
 use aede_audio::loudness::ProgrammeCache;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
 };
 /// Album report grouping: numbered CD/Disc/Disk folders share their parent.
@@ -36,80 +36,110 @@ pub fn analyze(files: &mut [FileAnalysis], cancelled: &dyn Fn() -> bool) -> Resu
             .or_default()
             .push(index);
     }
-    let current = || {
-        if cancelled() {
-            Err("cancelled".into())
-        } else {
-            Ok(())
-        }
-    };
-    let loudness = AnalysisSelection::from_names(["loudness"])?;
-    let mut cache = ProgrammeCache::default();
     for indices in groups.values() {
-        current()?;
-        if indices.iter().any(|&i| {
-            files[i].error.is_some()
-                || matches!(files[i].flac_md5, Some(crate::FlacMd5Status::Mismatch))
-                || !files[i].covers_selection(loudness)
-        }) {
-            for &i in indices {
-                files[i].album_loudness = None;
-            }
-            continue;
-        }
-        let paths = indices
-            .iter()
-            .map(|&i| std::path::PathBuf::from(&files[i].path))
-            .collect::<Vec<_>>();
-        let result = (|| {
-            for &i in indices {
-                if let Some(value) = &files[i].album_loudness {
-                    if let Some(result) = cache.import_report(
-                        &paths,
-                        value,
-                        crate::provenance::DECODER_PROVENANCE,
-                        current,
-                    )? {
-                        return result.report(crate::provenance::DECODER_PROVENANCE, current);
-                    }
-                }
-            }
-            cache
-                .measure(&paths, current)?
-                .report(crate::provenance::DECODER_PROVENANCE, current)
-        })();
-        current()?;
+        check_cancelled(cancelled)?;
+        let proof = if indices.iter().all(|&i| can_measure(&files[i])) {
+            let paths = indices
+                .iter()
+                .map(|&i| PathBuf::from(&files[i].path))
+                .collect::<Vec<_>>();
+            let existing = indices
+                .iter()
+                .filter_map(|&i| files[i].album_loudness.as_ref());
+            Some(measure(&paths, existing, cancelled)?)
+        } else {
+            None
+        };
         for &i in indices {
             files[i].album_loudness = None;
         }
         if let Some(&first) = indices.first() {
-            files[first].album_loudness = Some(match result {
-                Ok(value) => value,
-                Err(error) => serde_json::json!({"version":1,"complete":false,"error":error}),
-            });
+            files[first].album_loudness = proof;
         }
     }
     Ok(())
 }
+/// Whether a completed track result can contribute to album evidence.
+pub fn can_measure(file: &FileAnalysis) -> bool {
+    file.error.is_none()
+        && !matches!(file.flac_md5, Some(crate::FlacMd5Status::Mismatch))
+        && AnalysisSelection::from_names(["loudness"])
+            .is_ok_and(|selection| file.covers_selection(selection))
+}
+
+/// Measure an ordered album programme, checking the freshness of any supplied evidence.
+/// Decoding failures become incomplete evidence. Cancellation returns an error.
+pub fn measure<'a>(
+    paths: &[PathBuf],
+    existing: impl IntoIterator<Item = &'a serde_json::Value>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<serde_json::Value, String> {
+    let current = || check_cancelled(cancelled);
+    current()?;
+    let mut cache = ProgrammeCache::default();
+    let result = (|| {
+        for value in existing {
+            if let Some(result) =
+                cache.import_report(paths, value, crate::provenance::DECODER_PROVENANCE, current)?
+            {
+                return result.report(crate::provenance::DECODER_PROVENANCE, current);
+            }
+        }
+        cache
+            .measure(paths, current)?
+            .report(crate::provenance::DECODER_PROVENANCE, current)
+    })();
+    current()?;
+    Ok(match result {
+        Ok(value) => value,
+        Err(error) => serde_json::json!({"version":1,"complete":false,"error":error}),
+    })
+}
+
+fn check_cancelled(cancelled: &dyn Fn() -> bool) -> Result<(), String> {
+    if cancelled() {
+        Err("cancelled".into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Use the report's row paths; older reports only have canonical member paths.
+fn display_paths(proof: &serde_json::Value) -> Option<Vec<&str>> {
+    let members = proof["files"].as_array()?;
+    let paths = match proof.get("source_paths") {
+        Some(aliases) => aliases
+            .as_array()?
+            .iter()
+            .map(serde_json::Value::as_str)
+            .collect::<Option<Vec<_>>>()?,
+        None => members
+            .iter()
+            .map(|member| member["path"].as_str())
+            .collect::<Option<Vec<_>>>()?,
+    };
+    (!paths.is_empty() && paths.len() == members.len() && paths.iter().all(|path| !path.is_empty()))
+        .then_some(paths)
+}
+
 /// Historical display only; source freshness is checked by Aède's shared report admission.
-pub(crate) fn integrated_by_source(
-    files: &[FileAnalysis],
-) -> std::collections::HashMap<std::path::PathBuf, f64> {
-    let mut values = std::collections::HashMap::new();
+pub(crate) fn integrated_by_source(files: &[FileAnalysis]) -> HashMap<PathBuf, f64> {
+    let mut values = HashMap::new();
     for proof in files.iter().filter_map(|f| f.album_loudness.as_ref()) {
+        if proof.get("error").is_some() || proof["complete"].as_bool() == Some(false) {
+            continue;
+        }
         let Some(lufs) = proof["measurement"]["integrated_lufs"].as_f64() else {
             continue;
         };
-        let Some(members) = proof["files"].as_array() else {
+        let Some(paths) = display_paths(proof) else {
             continue;
         };
-        for member in members {
-            if let Some(path) = member["path"].as_str() {
-                values.insert(path.into(), lufs);
-            }
-        }
-        if let Some(aliases) = proof["source_paths"].as_array() {
-            for path in aliases.iter().filter_map(|v| v.as_str()) {
+        let historical = proof["historical"].as_bool() == Some(true);
+        for path in paths {
+            if historical {
+                values.entry(path.into()).or_insert(lufs);
+            } else {
                 values.insert(path.into(), lufs);
             }
         }

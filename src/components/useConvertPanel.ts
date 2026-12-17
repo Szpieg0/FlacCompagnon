@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { batch, createMemo, createSignal, onCleanup } from "solid-js";
 // The conversion panel's own session: which tracks/folders were imported
 // into it (entirely separate from the main results table — dropping a file
 // here never analyzes it), the chosen output format/bitrate/copy-others
@@ -10,12 +10,19 @@ import { createSignal } from "solid-js";
 // file drop), so their hooks should feel like siblings too.
 import { open } from "@tauri-apps/plugin-dialog";
 import * as api from "../api";
-import type { ConvertFormat, ConvertSettings, ConvertSource, FlacEffort, Progress } from "../types";
+import type {
+  ConvertFormat,
+  ConvertSettings,
+  ConvertSource,
+  ConvertSummary,
+  FlacEffort,
+  Progress,
+} from "../types";
+import { LatestRequest } from "./latestRequest";
+import { useBatchCancellation } from "./useBatchCancellation";
 export interface UseConvertPanelArgs {
+  blocked: boolean;
   onToast: (msg: string, kind?: "info" | "error") => void;
-  /// Called right before a batch starts — the caller uses this to pause
-  /// playback, since this hook has no idea whether anything is playing.
-  onBeforeStart: () => void;
 }
 export function useConvertPanel(props: UseConvertPanelArgs) {
   const [panelOpen, setPanelOpen] = createSignal(false);
@@ -32,20 +39,43 @@ export function useConvertPanel(props: UseConvertPanelArgs) {
   const [flacEffort, setFlacEffort] = createSignal<FlacEffort>("balanced");
   const [preserveModtime, setPreserveModtime] = createSignal(false);
   const [copyOthers, setCopyOthers] = createSignal(false);
-  const [importing, setImporting] = createSignal(false);
+  const [pendingImports, setPendingImports] = createSignal(0);
+  const importing = () => pendingImports() > 0;
+  let importGeneration = 0;
   const [busy, setBusy] = createSignal(false);
+  const [choosingOutput, setChoosingOutput] = createSignal(false);
+  const outputPicker = new LatestRequest();
+  onCleanup(() => outputPicker.cancel());
+  const outputSettings = createMemo<ConvertSettings>(() => ({
+    format: format(),
+    bitrate_kbps: bitrateKbps(),
+    flac_effort: flacEffort(),
+    preserve_modtime: preserveModtime(),
+  }));
+  const canConvert = () =>
+    !props.blocked && !busy() && !choosingOutput() && !importing() && targets().length > 0;
   const [progressLabel, setProgressLabel] = createSignal("");
   const [progressPercent, setProgressPercent] = createSignal(0);
-  const [cancelling, setCancelling] = createSignal(false);
+  const { cancelling, cancel, settle } = useBatchCancellation(busy, (message) =>
+    props.onToast(message, "error"),
+  );
+  const [issues, setIssues] = createSignal<Pick<ConvertSummary, "errors" | "tag_warnings"> | null>(null);
   /// The panel's own × — always "close", never "toggle". Kept separate from
   /// `togglePanel` on purpose: a close button that reopens what it just shut
   /// would be absurd, however tempting the code reuse.
-  const closePanel = () => setPanelOpen(false);
+  const closePanel = () => {
+    if (busy()) return;
+    outputPicker.cancel();
+    setPanelOpen(false);
+  };
   /// The toolbar button opens *and* closes. A control that only ever opens
   /// leaves the user hunting for the × to undo a click they may have made by
   /// accident — and the button stays lit while the panel is up, which reads
   /// as something that should turn it back off.
-  const togglePanel = () => setPanelOpen((v) => !v);
+  const togglePanel = () => {
+    if (panelOpen()) closePanel();
+    else setPanelOpen(true);
+  };
   /// Imports `paths` — audio files, folders, or a mix — into the panel's list.
   ///
   /// Folders are expanded by the backend first (`api.listConvertSources`)
@@ -54,38 +84,33 @@ export function useConvertPanel(props: UseConvertPanelArgs) {
   /// album), and left the tracks inside it unselectable and unremovable
   /// individually. Everything in `targets` is therefore a real file.
   const addTargets = async (paths: string[]) => {
-    if (paths.length === 0) return;
-    // Walking a deep folder takes long enough to notice, and until it
-    // returns nothing on screen has changed — which reads as a drop the app
-    // missed. `importing` gives the drop zone something to say meanwhile.
-    setImporting(true);
-    let files: ConvertSource[];
+    if (paths.length === 0 || busy()) return;
+    const generation = importGeneration;
+    setPendingImports((count) => count + 1);
     try {
-      files = await api.listConvertSources(paths);
-    } catch (e) {
-      props.onToast(String(e), "error");
-      return;
-    } finally {
-      setImporting(false);
-    }
-    if (files.length === 0) {
-      props.onToast("No supported audio files in what you dropped.", "error");
-      return;
-    }
-    setTargets((prev) => {
-      const next = [...prev];
-      const known = new Set(prev.map((t) => t.path));
-      // Re-importing the same file keeps the base it first arrived with,
-      // rather than letting a later, differently-rooted drop silently move
-      // where its output lands.
-      for (const f of files) {
-        if (!known.has(f.path)) {
-          known.add(f.path);
-          next.push(f);
-        }
+      const files = await api.listConvertSources(paths);
+      if (generation !== importGeneration) return;
+      if (files.length === 0) {
+        props.onToast("No supported audio files in what you dropped.", "error");
+        return;
       }
-      return next;
-    });
+      setTargets((prev) => {
+        const next = [...prev];
+        const known = new Set(prev.map((track) => track.path));
+        // Re-importing a listed track keeps the output layout it already has.
+        for (const file of files) {
+          if (!known.has(file.path)) {
+            known.add(file.path);
+            next.push(file);
+          }
+        }
+        return next.length === prev.length ? prev : next;
+      });
+    } catch (error) {
+      if (generation === importGeneration) props.onToast(String(error), "error");
+    } finally {
+      if (generation === importGeneration) setPendingImports((count) => count - 1);
+    }
   };
   const removeTarget = (path: string) => {
     setTargets((prev) => prev.filter((t) => t.path !== path));
@@ -97,8 +122,13 @@ export function useConvertPanel(props: UseConvertPanelArgs) {
     });
   };
   const clearTargets = () => {
-    setTargets([]);
-    setSelected(new Set<string>());
+    // A folder walk from before Clear must not repopulate the list.
+    importGeneration++;
+    batch(() => {
+      setPendingImports(0);
+      setTargets([]);
+      setSelected(new Set<string>());
+    });
   };
   const toggleSelected = (path: string) => {
     setSelected((prev) => {
@@ -109,69 +139,81 @@ export function useConvertPanel(props: UseConvertPanelArgs) {
     });
   };
   const updateProgress = (p: Progress) => {
+    if (!busy()) return;
     setProgressPercent(p.total > 0 ? Math.round((p.current / p.total) * 100) : 0);
     setProgressLabel(
       p.file
-        ? `Converting ${p.current + 1}/${p.total} — ${p.file}`
+        ? `Converting ${Math.min(p.current + 1, p.total)}/${p.total} — ${p.file}`
         : `Converting ${p.total}/${p.total}`,
     );
-  };
-  const cancel = async () => {
-    if (!busy()) return;
-    setCancelling(true);
-    setProgressLabel("Cancelling…");
-    try {
-      await api.cancelTask();
-    } catch {
-      /* ignore */
-    }
   };
   /// Converts every imported track, or just the selected ones if any are
   /// selected — no explicit selection means "convert everything imported",
   /// per the panel's own "one click converts every title" design.
   const convert = async () => {
-    if (busy() || targets().length === 0) return;
-    const effectiveTargets =
-      selected().size > 0 ? targets().filter((t) => selected().has(t.path)) : targets();
-    const settings: ConvertSettings = {
-      format: format(),
-      bitrate_kbps: bitrateKbps(),
-      flac_effort: flacEffort(),
-      preserve_modtime: preserveModtime(),
-    };
+    if (!canConvert()) return;
+    const listed = targets();
+    const selection = selected();
+    const effectiveTargets = selection.size
+      ? listed.filter((track) => selection.has(track.path))
+      : listed;
+    const settings = outputSettings();
     const includeOthers = copyOthers();
-    const dir = await open({ directory: true, multiple: false });
-    if (typeof dir !== "string") return;
-    props.onBeforeStart();
+
+    setChoosingOutput(true);
+    const destination = await outputPicker.run(() => open({ directory: true, multiple: false }));
+    setChoosingOutput(false);
+    if (!destination.isCurrent()) return;
+    if (destination.status === "error") {
+      props.onToast(String(destination.error), "error");
+      return;
+    }
+    if (destination.status !== "success" || typeof destination.value !== "string") return;
+    if (props.blocked) {
+      props.onToast("Wait for the current batch before converting.", "error");
+      return;
+    }
+    if (importing()) {
+      props.onToast("Wait for the track import to finish before converting.", "error");
+      return;
+    }
+    if (
+      listed !== targets() ||
+      selection !== selected() ||
+      settings !== outputSettings() ||
+      includeOthers !== copyOthers()
+    ) {
+      props.onToast("The conversion list or settings changed. Start conversion again.", "error");
+      return;
+    }
     setBusy(true);
-    setCancelling(false);
     setProgressLabel("Converting…");
     setProgressPercent(0);
+    setIssues(null);
     try {
-      const summary = await api.convertFiles(effectiveTargets, dir, settings, includeOthers);
-      // Tag warnings are reported, but never as an error and never folded
-      // into the failed count: those files converted. Worth saying out loud
-      // all the same — a track that arrives without its title or cover looks
-      // like the conversion misbehaved, and silence here would leave the user
-      // to discover it in their player.
+      const summary = await api.convertFiles(
+        effectiveTargets, destination.value, settings, includeOthers,
+      );
       const tagged = summary.tag_warnings.length;
+      const copyIncomplete = summary.errors.length > summary.failed;
+      if (summary.errors.length > 0 || tagged > 0) setIssues(summary);
       props.onToast(
         `Converted ${summary.converted}/${summary.total}` +
           (summary.copied > 0 ? `, ${summary.copied} file(s) copied` : "") +
           (summary.failed > 0 ? ` — ${summary.failed} failed` : "") +
+          (copyIncomplete ? " — companion copy incomplete" : "") +
           (tagged > 0 ? ` — ${tagged} without tags` : "") +
           ` → ${summary.output_root}`,
-        summary.failed > 0 ? "error" : "info",
+        summary.errors.length > 0 ? "error" : "info",
       );
     } catch (e) {
-      if (String(e).includes("cancelled")) {
+      if (String(e) === "cancelled") {
         props.onToast("Conversion cancelled.");
       } else {
         props.onToast(String(e), "error");
       }
     } finally {
-      setBusy(false);
-      setCancelling(false);
+      await settle(() => setBusy(false));
     }
   };
   return {
@@ -207,11 +249,17 @@ export function useConvertPanel(props: UseConvertPanelArgs) {
     get busy() {
       return busy();
     },
+    get canConvert() {
+      return canConvert();
+    },
     get cancelling() {
       return cancelling();
     },
+    get issues() {
+      return issues();
+    },
     get progressLabel() {
-      return progressLabel();
+      return cancelling() ? "Cancelling…" : progressLabel();
     },
     get progressPercent() {
       return progressPercent();

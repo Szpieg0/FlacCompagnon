@@ -44,6 +44,16 @@ use crate::AnalysisError;
 /// and a discarded output to serve this caller. The two share a library, not
 /// a reason to change.
 pub fn decode_flac_to_pcm(path: &Path) -> Result<crate::decode::PcmAudio, AnalysisError> {
+    decode_flac_to_pcm_cancellable(path, &|| false)
+}
+
+pub(crate) fn decode_flac_to_pcm_cancellable(
+    path: &Path,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<crate::decode::PcmAudio, AnalysisError> {
+    if cancelled() {
+        return Err(AnalysisError::Decode("cancelled".into()));
+    }
     let mut reader = open_flac(path)?;
     let info = reader.streaminfo();
     let (sample_rate, channels, _bits) = (
@@ -62,7 +72,7 @@ pub fn decode_flac_to_pcm(path: &Path) -> Result<crate::decode::PcmAudio, Analys
             samples.extend_from_slice(packet);
             Ok(())
         },
-        &|| false,
+        cancelled,
     )?;
     Ok(crate::decode::PcmAudio {
         samples,
@@ -101,15 +111,16 @@ pub fn decode_and_analyze_flac(
     path: &Path,
     verify_md5: bool,
 ) -> Result<(DecodeOutcome, FlacMd5Status), AnalysisError> {
-    decode_and_analyze_flac_selected(path, verify_md5, crate::AnalysisSelection::all())
+    decode_and_analyze_flac_selected(path, verify_md5, crate::AnalysisSelection::all(), &|| false)
 }
 
 pub(crate) fn decode_and_analyze_flac_selected(
     path: &Path,
     verify_md5: bool,
     selection: crate::AnalysisSelection,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<(DecodeOutcome, FlacMd5Status), AnalysisError> {
-    let decoded = decode_flac(path, verify_md5, Some(selection))?;
+    let decoded = decode_flac(path, verify_md5, Some(selection), cancelled)?;
     let analyzer = decoded.analyzer.ok_or_else(|| {
         AnalysisError::Decode("FLAC analysis did not produce measurements".into())
     })?;
@@ -130,38 +141,55 @@ pub(crate) fn decode_and_analyze_flac_selected(
 /// Identify native or Ogg FLAC, retaining the declared `.flac` contract for malformed inputs.
 /// Ogg codec admission reuses the shared container probe rather than inspecting packet bytes here.
 pub fn is_flac_source(path: &Path) -> Result<bool, AnalysisError> {
-    if path
+    let declared_flac = path
         .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("flac"))
-        || super::detect_container(path) == Some("FLAC")
-    {
-        return Ok(true);
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("flac"));
+    if !path.metadata().is_ok_and(|metadata| metadata.is_file()) {
+        return Ok(declared_flac);
     }
-    if super::detect_container(path) == Some("OGG") {
-        return Ok(super::probe::probe(path, false)?.params.codec
-            == symphonia::core::codecs::CODEC_TYPE_FLAC);
+    let probe_is_flac = || {
+        super::probe::probe(path, false)
+            .map(|source| source.params.codec == symphonia::core::codecs::CODEC_TYPE_FLAC)
+    };
+    match super::detect_container(path) {
+        Some("FLAC") => Ok(true),
+        Some("OGG") => probe_is_flac(),
+        // An ID3 prefix can precede FLAC. If the codec cannot be identified,
+        // keep the declared FLAC validation so a malformed file still fails.
+        Some("MP3") | None if declared_flac => Ok(probe_is_flac().unwrap_or(true)),
+        _ => Ok(false),
     }
-    Ok(false)
 }
 
 /// Verify only the decoded FLAC audio signature, without spectral analysis or
 /// whole-file fingerprints. Missing signatures still require a successful decode.
 pub fn verify_flac_md5(path: &Path, verify: bool) -> Result<FlacMd5Status, AnalysisError> {
+    verify_flac_md5_cancellable(path, verify, &|| false)
+}
+
+pub(crate) fn verify_flac_md5_cancellable(
+    path: &Path,
+    verify: bool,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<FlacMd5Status, AnalysisError> {
+    if cancelled() {
+        return Err(AnalysisError::Decode("cancelled".into()));
+    }
     // Preserve the fused native reader's established admission. Ogg/prefixed
     // containers and features claxon explicitly cannot decode use the existing
     // shared validator; corruption is never retried with a different reader.
     if super::detect_container(path) != Some("FLAC") {
         return if verify {
-            integrity::verify(path)
+            integrity::verify(path, cancelled)
         } else {
             integrity::signature(path)
         };
     }
-    match decode_flac(path, verify, None) {
+    match decode_flac(path, verify, None, cancelled) {
         Ok(decoded) => Ok(decoded.md5),
         Err(AnalysisError::Unsupported(_)) => {
             if verify {
-                integrity::verify(path)
+                integrity::verify(path, cancelled)
             } else {
                 integrity::signature(path)
             }
@@ -209,8 +237,9 @@ fn decode_flac(
     path: &Path,
     verify_md5: bool,
     selection: Option<crate::AnalysisSelection>,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<FlacDecoded, AnalysisError> {
-    decode_flac_with_sink(path, verify_md5, selection, None, &|| false)
+    decode_flac_with_sink(path, verify_md5, selection, None, cancelled)
 }
 
 type IntegerSink<'a> = dyn FnMut(&[i32], &super::BasicInfo) -> Result<(), AnalysisError> + 'a;
@@ -241,6 +270,9 @@ fn decode_flac_with_sink(
     mut sink: Option<&mut IntegerSink<'_>>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<FlacDecoded, AnalysisError> {
+    if cancelled() {
+        return Err(AnalysisError::Decode("cancelled".into()));
+    }
     let mut reader = open_flac(path)?;
     let info = reader.streaminfo();
     let sample_rate = info.sample_rate;

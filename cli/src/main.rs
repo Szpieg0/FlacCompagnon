@@ -31,7 +31,10 @@ fn ffmpeg_on_path() -> Option<String> {
     None
 }
 
-fn run(args: Args) -> Result<(), String> {
+fn run(mut args: Args) -> Result<(), String> {
+    if args.json.is_some() || args.json_layout.is_some() {
+        reports::resolve_report_paths(&mut args)?;
+    }
     let paths = progress::with_loading("Finding audio files…", || {
         core::gather_targets(&args.targets, args.recursive)
     });
@@ -73,7 +76,16 @@ fn run(args: Args) -> Result<(), String> {
                     paths.len(),
                     path.display()
                 );
-                file.clone()
+                let mut file = file.clone();
+                if destination.is_some() {
+                    file.path = path.to_string_lossy().into_owned();
+                    file.file_name = path
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned();
+                }
+                file
             } else {
                 changed = true;
                 progress::with_analysis(path, index, paths.len(), || {
@@ -83,13 +95,14 @@ fn run(args: Args) -> Result<(), String> {
             let original_coverage = file.analyses_run.clone();
             file.restrict_to(args.selection());
             changed |= original_coverage != file.analyses_run;
-            failed |= file.error.is_some()
-                || matches!(file.flac_md5, Some(core::FlacMd5Status::Mismatch));
+            failed |= file.error.is_some() || integrity::check_failed(file.flac_md5.as_ref());
             if args.show_results || !args.analyses.is_empty() {
                 display::display(&file, &args);
             }
             if let Some(error) = &file.error {
                 eprintln!("{}: {error}", path.display());
+            } else if let Some(core::FlacMd5Status::Error(error)) = &file.flac_md5 {
+                eprintln!("{}: FLAC MD5 check error: {error}", path.display());
             }
             files.push(file);
         }

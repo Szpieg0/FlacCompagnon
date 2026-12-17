@@ -2,13 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import { JSDOM } from "jsdom";
 import { createReportImport, MAX_REPORT_BYTES } from "../site/report-import.js";
 import { reportPage } from "../scripts/site/report-page.mjs";
 import { reportTranslate } from "../site/report-copy.js";
 
 // The parser's only browser initialization is Solid's event registration; no DOM rendering is simulated.
 globalThis.window = { document: { addEventListener() {} } };
-const { parseAnalysisDocument } =
+const { parseAnalysisDocument, mountAnalysisReport } =
   await import("../site/vendor/phemios-analysis/flac-analysis-report.js");
 delete globalThis.window;
 const track = (name = "Track.flac") => ({
@@ -77,6 +78,33 @@ test("invalid JSON, unsupported versions and malformed evidence preserve the dis
   }
 });
 
+test("website import preserves evidence from reports with the original transcoding verdicts", async () => {
+  const f = fixture();
+  const detection = (transcoding) => ({
+    upscaling: false,
+    upsampling: false,
+    transcoding,
+    detail: "Spectral analysis detail",
+    summary: "Clean",
+  });
+  await f.importer.open([file(envelope(
+    ["none", "detected", "suspected"].map((verdict) => ({
+      ...track(`${verdict}.flac`),
+      detections: detection(verdict),
+    })),
+  ))]);
+  assert.deepEqual(f.shown.map(({ source_data }) => source_data.detections.transcoding), [
+    false,
+    true,
+    undefined,
+  ]);
+  assert.equal(f.shown[2].source_data.detections.detail, "Spectral analysis detail");
+  const displayed = f.shown;
+  await f.importer.open([file(envelope([{ ...track(), detections: detection("unexpected") }]))]);
+  assert.equal(f.shown, displayed);
+  assert.ok(f.states.at(-1).error);
+});
+
 test("oversized or multiple dropped files are rejected before reading", async () => {
   const f = fixture();
   const unreadable = file("", {
@@ -126,6 +154,26 @@ test("untrusted filenames and diagnostics remain literal report data", () => {
   assert.equal(rows[0].source_data.detections.detail, value);
 });
 
+test("choosing audio can cancel a pending replacement without clearing the current report", async () => {
+  const f = fixture();
+  await f.importer.open([file(envelope([track()]))]);
+  const current = f.shown;
+  let release;
+  const pending = f.importer.open([
+    file("", {
+      text: () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    }),
+  ]);
+  f.importer.cancel();
+  release(envelope([track("stale.flac")]));
+  await pending;
+  assert.equal(f.shown, current);
+  assert.equal(f.states.at(-1).busy, false);
+});
+
 test("both reader pages deny network connections and expose local-only import", () => {
   for (const language of ["fr", "en"]) {
     const html = reportPage(language);
@@ -142,6 +190,36 @@ test("both reader pages deny network connections and expose local-only import", 
     ),
     /Phémios/,
   );
+});
+
+test("the web report presents measured values without slider rails", async () => {
+  const css = await readFile(new URL("../site/report-viewer.css", import.meta.url), "utf8");
+  const dom = new JSDOM('<div class="reader-details"></div>');
+  const { window } = dom;
+  const style = window.document.createElement("style");
+  style.textContent = css;
+  window.document.head.append(style);
+  globalThis.window = window;
+  globalThis.document = window.document;
+  let view;
+  try {
+    view = mountAnalysisReport(window.document.querySelector(".reader-details"), {
+      document: JSON.stringify({ ...track(), integrated_lufs: -13.2, dr_db: 11 }),
+      locale: "en",
+      translate: reportTranslate("en"),
+    });
+    const card = window.document.querySelector(".far-measures figure");
+    assert.match(card.textContent, /-13\.2\s*LUFS/);
+    assert.match(card.querySelector("p").textContent, /zero/);
+    assert.equal(window.getComputedStyle(card.querySelector(".far-marker-hint")).display, "none");
+    assert.equal(window.getComputedStyle(card.querySelector(".far-scale-labels")).display, "none");
+    assert.notEqual(window.getComputedStyle(card.querySelector("p")).display, "none");
+  } finally {
+    view?.dispose();
+    delete globalThis.window;
+    delete globalThis.document;
+    window.close();
+  }
 });
 
 test("the vendored renderer matches its immutable provenance", async () => {

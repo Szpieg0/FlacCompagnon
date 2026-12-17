@@ -71,8 +71,10 @@ function Fixture() {
     <div id="app" style={{ width: width ? `${width}px` : undefined }}>
       <TopBar
         busy={false}
+        exportBusy={false}
         hasReport
-        canGenerateSpectrograms
+        selectionEnabled
+        searchQuery={query()}
         selectedCount={selected().length}
         onSearchChange={(value) => {
           start = performance.now();
@@ -88,6 +90,7 @@ function Fixture() {
           )
         }
         renumberBusy={false}
+        renumberCount={selected().length}
         onRenumberTracks={noop}
         onPick={noop}
         onSave={noop}
@@ -134,6 +137,7 @@ function Fixture() {
               onSortChange={(column) => setSort((value) => nextSort(value, column))}
               editingPath={editing()}
               renameBusy={false}
+              trackActionsDisabled={false}
               missing={missing}
               onSelectRow={(path, event) =>
                 setSelected(event.metaKey || event.ctrlKey ? [...selected(), path] : [path])

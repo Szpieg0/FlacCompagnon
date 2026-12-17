@@ -1,4 +1,4 @@
-import { lazy } from "solid-js";
+import { lazy, Show } from "solid-js";
 // Application root: owns the state several features share, and wires the
 // pieces together. Anything with real logic of its own lives in a hook or a
 // component under src/components — this file should stay readable as a
@@ -14,9 +14,14 @@ import { Footer } from "./Footer";
 import { DropGuard, Progress } from "./Progress";
 import { ResultsSummary } from "./ResultsSummary";
 import { ResultsTable } from "./ResultsTable";
+import { MAX_SELECTED_ARTWORK } from "./useTagCache";
+import { SpectrogramReport } from "./SpectrogramReport";
+import { useTrackInspection } from "./useTrackInspection";
+import { TrackPreview } from "../inspection/TrackPreview";
 import { TopBar } from "./TopBar";
 // These panels are absent from the initial screen; load their code and CSS
 // only when needed, without delaying window reveal or native event listeners.
+const TrackInspector = lazy(() => import("../inspection/TrackInspector"));
 const TagPanel = lazy(() => import("./TagPanel").then((m) => ({ default: m.TagPanel })));
 const ConvertPanel = lazy(() =>
   import("./ConvertPanel").then((m) => ({ default: m.ConvertPanel })),
@@ -26,19 +31,23 @@ const PlaylistFormatModal = lazy(() =>
 );
 /** Desktop layout reads the live session without owning backend state. */
 export function AppView(props: { app: ReturnType<typeof createAppState> }) {
+  const inspection = useTrackInspection(props.app);
   return (
     <div id="app">
       <TopBar
         busy={props.app.appBusy()}
+        exportBusy={props.app.exports.exporting()}
         hasReport={props.app.hasResults()}
-        canGenerateSpectrograms={props.app.analysis.targets.length > 0}
+        selectionEnabled={props.app.canSelectResults()}
+        searchQuery={props.app.searchQuery()}
         onSearchChange={props.app.setSearchQuery}
         selectedCount={props.app.selection.selectedPaths.length}
         onSelectAll={props.app.guardedSelectAll}
         onDeselectAll={props.app.guardedDeselectAll}
         onInvertSelection={props.app.guardedInvertSelection}
         renumberBusy={props.app.renumberTracks.busy}
-        onRenumberTracks={() => props.app.setRenumberConfirmOpen(true)}
+        renumberCount={props.app.visibleSelectedPaths().length}
+        onRenumberTracks={props.app.renumberTracks.open}
         onPick={() => void props.app.pickFolder()}
         onSave={() => void props.app.exports.saveReport()}
         onExportPlaylist={() => props.app.setPlaylistModalOpen(true)}
@@ -55,11 +64,11 @@ export function AppView(props: { app: ReturnType<typeof createAppState> }) {
         missingCount={props.app.presence.missing.size}
         onRelocateMissing={() => void props.app.relocateMissing()}
         canUpdateReport={props.app.analysis.reportPath != null}
-        onUpdateReport={() => void props.app.updateLoadedReport()}
+        onUpdateReport={() => void props.app.exports.updateLoadedReport()}
       />
 
       <div class="main-row">
-        {props.app.selection.selectedPaths.length > 0 && (
+        {inspection.showTags() && (
           <DeferredPanel>
             <TagPanel
               handleRef={props.app.tagPanelRef}
@@ -68,6 +77,9 @@ export function AppView(props: { app: ReturnType<typeof createAppState> }) {
               formats={props.app.selectedFormats()}
               coverDragOver={props.app.drop.overCover}
               discogsCredential={props.app.discogsCredential}
+              savingBlocked={props.app.appBusy()}
+              readingTags={props.app.cache.indexing() && props.app.selection.selectedPaths.length > 1}
+              limitedArtwork={props.app.cache.large() && props.app.selection.selectedPaths.length > MAX_SELECTED_ARTWORK}
               onClose={props.app.guardedDeselectAll}
               onSaved={props.app.cache.invalidate}
               onToast={props.app.toastState.showToast}
@@ -76,6 +88,11 @@ export function AppView(props: { app: ReturnType<typeof createAppState> }) {
         )}
 
         <div class="main-col">
+          {props.app.analysis.importError && (
+            <p class="analysis-import-error" role="alert">
+              {props.app.analysis.importError}
+            </p>
+          )}
           {!props.app.hasResults() && !props.app.analysis.busy && (
             <Dropzone dragOver={props.app.drop.overList} />
           )}
@@ -89,24 +106,32 @@ export function AppView(props: { app: ReturnType<typeof createAppState> }) {
                   rootPath={commonDir(props.app.analysis.report.files.map((f) => f.path))}
                   selectedCount={props.app.selection.selectedPaths.length}
                   visibleCount={props.app.visiblePaths()?.size ?? null}
+                  lossyFilter={props.app.detectionFilter.value()}
+                  setLossyFilter={props.app.detectionFilter.set}
                   missing={props.app.presence.missing}
                   onToast={props.app.toastState.showToast}
                 />
+                <TrackPreview inspection={inspection} />
                 <ResultsTable
                   scrollRef={props.app.resultsTableRef}
-                  filterKey={props.app.searchQuery()}
+                  onRenderedPaths={props.app.setRenderedPaths}
+                  indexingTags={props.app.cache.indexing() && !!props.app.searchQuery().trim()}
+                  filterKey={`${props.app.detectionFilter.value()}: ${props.app.searchQuery()}`}
                   files={props.app.analysis.orderedFiles}
                   covers={props.app.cache.covers}
                   tags={props.app.cache.tags}
                   nowPlaying={props.app.playback.nowPlaying}
                   selectedPaths={props.app.selection.selectedPaths}
                   displayedFiles={props.app.displayedFiles()}
+                  albumLevels={props.app.albumLevels()}
                   sort={props.app.sort()}
                   onSortChange={props.app.onSortChange}
                   editingPath={props.app.editingPath()}
-                  renameBusy={props.app.renameFileState.busy}
+                  renameBusy={props.app.appBusy()}
+                  trackActionsDisabled={props.app.appBusy()}
                   missing={props.app.presence.missing}
-                  onSelectRow={props.app.guardedSelectRow}
+                  onSelectRow={inspection.select}
+                  onInspect={inspection.open}
                   onStartRename={props.app.guardedStartRename}
                   onCancelRename={props.app.cancelRename}
                   onSubmitRename={props.app.submitRename}
@@ -145,8 +170,9 @@ export function AppView(props: { app: ReturnType<typeof createAppState> }) {
             <Progress
               label={props.app.analysis.progressLabel}
               percent={props.app.analysis.progressPercent}
+              measuringAlbum={props.app.analysis.measuringAlbum}
               cancelDisabled={props.app.analysis.cancelling}
-              onCancel={() => void props.app.analysis.cancelTask()}
+              onCancel={props.app.analysis.canCancel ? props.app.analysis.cancelTask : undefined}
             />
           )}
         </div>
@@ -163,8 +189,10 @@ export function AppView(props: { app: ReturnType<typeof createAppState> }) {
               copyOthers={props.app.convert.copyOthers}
               importing={props.app.convert.importing}
               busy={props.app.convert.busy}
+              canConvert={props.app.convert.canConvert}
               cancelling={props.app.convert.cancelling}
               progressLabel={props.app.convert.progressLabel}
+              issues={props.app.convert.issues}
               dragOver={props.app.drop.overConvert}
               mainSelectionCount={props.app.selection.selectedPaths.length}
               onClose={props.app.convert.closePanel}
@@ -199,7 +227,9 @@ export function AppView(props: { app: ReturnType<typeof createAppState> }) {
           message={
             props.app.convert.busy
               ? "Conversion in progress — please wait before dropping files"
-              : "Analysis in progress — please wait before dropping files"
+              : props.app.renameFileState.busy
+                ? "Renaming a file — please wait before dropping files"
+                : "Analysis in progress — please wait before dropping files"
           }
         />
       )}
@@ -217,7 +247,7 @@ export function AppView(props: { app: ReturnType<typeof createAppState> }) {
       <ConfirmDialog
         open={props.app.pendingAction() != null}
         title="Discard changes?"
-        message="This track has unsaved tag changes. Selecting another one will discard them."
+        message="Continue and discard the unsaved tag changes?"
         confirmLabel="Discard"
         danger
         onConfirm={props.app.confirmPendingAction}
@@ -225,13 +255,35 @@ export function AppView(props: { app: ReturnType<typeof createAppState> }) {
       />
 
       <ConfirmDialog
-        open={props.app.renumberConfirmOpen()}
+        open={props.app.renumberTracks.confirmationCount > 0}
         title="Renumber tracks?"
-        message={`Sets Track to 1–${props.app.orderedSelectedPaths().length} and Track Total to ${props.app.orderedSelectedPaths().length} for the ${props.app.orderedSelectedPaths().length} selected tracks, in the order shown in the table — overwriting any existing values.`}
+        message={`Sets Track to 1–${props.app.renumberTracks.confirmationCount} and Track Total to ${props.app.renumberTracks.confirmationCount} for the selected tracks visible in the table, in the order shown. Existing values will be overwritten.`}
         confirmLabel="Renumber"
-        onConfirm={props.app.confirmRenumber}
-        onCancel={() => props.app.setRenumberConfirmOpen(false)}
+        onConfirm={props.app.renumberTracks.confirm}
+        onCancel={props.app.renumberTracks.cancel}
       />
+
+      <Show when={inspection.path()}>
+        <DeferredPanel>
+          <TrackInspector
+            app={props.app}
+            audio={inspection.audio()}
+            path={inspection.path()!}
+            choose={inspection.choose}
+            close={() => inspection.choose(undefined)}
+          />
+        </DeferredPanel>
+      </Show>
+      <Show when={props.app.analysis.spectrogramReport}>
+        {(report) => (
+          <SpectrogramReport
+            message={report().message}
+            errors={report().errors}
+            directories={report().directories}
+            onClose={props.app.analysis.dismissSpectrogramReport}
+          />
+        )}
+      </Show>
 
       {props.app.toastState.toast && (
         <div class={`toast ${props.app.toastState.toast.kind}`}>

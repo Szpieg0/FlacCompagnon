@@ -1,6 +1,7 @@
 import { onCleanup } from "solid-js";
 import { open } from "@tauri-apps/plugin-dialog";
 import * as api from "../api";
+import { LatestRequest } from "./latestRequest";
 import type { useAnalysis } from "./useAnalysis";
 import type { useMissingFiles } from "./useMissingFiles";
 import type { useSelection } from "./useSelection";
@@ -8,17 +9,29 @@ import type { useTagCache } from "./useTagCache";
 import type { useToast } from "./useToast";
 interface Options {
   analysis: ReturnType<typeof useAnalysis>;
+  busy: () => boolean;
   presence: ReturnType<typeof useMissingFiles>;
   cache: ReturnType<typeof useTagCache>;
   selection: ReturnType<typeof useSelection>;
   toastState: ReturnType<typeof useToast>;
+  guardTagDraft: (run: () => void, discards?: boolean) => void;
 }
 /** ReportActions retains the existing native interaction contract. */
-export function createReportActions({ analysis, presence, cache, selection, toastState }: Options) {
+export function createReportActions({
+  analysis,
+  busy,
+  presence,
+  cache,
+  selection,
+  toastState,
+  guardTagDraft,
+}: Options) {
   let active = true;
   let relocation = 0;
+  const folderPicker = new LatestRequest();
   onCleanup(() => {
     active = false;
+    folderPicker.cancel();
   });
   /// Point the listing at a folder the files moved to.
   ///
@@ -30,10 +43,11 @@ export function createReportActions({ analysis, presence, cache, selection, toas
     const missing = [...presence.missing];
     let report = analysis.report;
     const reportPath = analysis.reportPath;
-    if (missing.length === 0 || !report) return;
+    if (busy() || missing.length === 0 || !report) return;
     const request = ++relocation;
     const current = () =>
       active &&
+      !busy() &&
       request === relocation &&
       analysis.report === report &&
       analysis.reportPath === reportPath;
@@ -44,54 +58,51 @@ export function createReportActions({ analysis, presence, cache, selection, toas
         title: "Where did these files move to?",
       });
       if (!current() || typeof root !== "string") return;
-      const moves = await api.relocatePaths(missing, root);
+      const candidates = await api.relocatePaths(missing, root);
       if (!current()) return;
-      if (moves.length === 0) {
-        toastState.showToast("No matching file names under that folder.", "error");
+      const listed = new Set(report.files.map((file) => file.path));
+      const availableMoves = () =>
+        candidates.filter((move) => presence.missing.has(move.from) && !listed.has(move.to));
+      const showNoMatches = () =>
+        toastState.showToast("No unambiguous matches under that folder.", "error");
+      if (availableMoves().length === 0) {
+        showNoMatches();
         return;
       }
-      analysis.relocateFiles(moves);
-      report = analysis.report;
-      // The selected rows are keyed by path, and their paths just changed, so
-      // the selection now points at rows that no longer exist. Dropping it
-      // outright — rather than remapping it — also closes the tag panel,
-      // which would otherwise sit open over files it can no longer write to.
-      selection.clearSelection();
-      // The rows now point somewhere new: their tags and covers were never
-      // read from there, and the presence check is about paths that no longer
-      // exist in the listing.
-      cache.invalidate(moves.map((m) => m.to));
-      void presence.refresh();
-      const rest = missing.length - moves.length;
-      toastState.showToast(
-        rest === 0
-          ? `Relocated all ${moves.length} file${moves.length === 1 ? "" : "s"}.`
-          : `Relocated ${moves.length} of ${missing.length} — ${rest} still missing.`,
-      );
+      guardTagDraft(() => {
+        if (!current()) return;
+        const moves = availableMoves();
+        if (moves.length === 0) {
+          showNoMatches();
+          return;
+        }
+        const rest = presence.missing.size - moves.length;
+        analysis.relocateFiles(moves);
+        report = analysis.report;
+        // File paths key both the selection and the metadata caches.
+        selection.clearSelection();
+        cache.invalidate(moves.map((move) => move.to));
+        void presence.refresh();
+        toastState.showToast(
+          rest === 0
+            ? `Relocated all ${moves.length} file${moves.length === 1 ? "" : "s"}.`
+            : `Relocated ${moves.length} of ${missing.length} — ${rest} still missing.`,
+        );
+      });
     } catch (e) {
       if (current()) toastState.showToast(String(e), "error");
     }
   };
-  /// Write the repointed listing back over the report it was loaded from.
-  ///
-  /// Separate from "Save…", which asks for a destination: after a relocation
-  /// the useful action is to update the file you just opened, and being sent
-  /// to a file picker to retype its own name is friction with no upside. Only
-  /// the JSON is rewritten — the CSV beside it, if any, describes the same
-  /// analysis and is regenerated by Save… when the user wants both.
-  const updateLoadedReport = async () => {
-    const dest = analysis.reportPath;
-    if (!dest || !analysis.report) return;
-    try {
-      await api.saveReportJson(dest, { ...analysis.report, files: analysis.orderedFiles });
-      toastState.showToast("Report updated.");
-    } catch (e) {
-      toastState.showToast(String(e), "error");
+  const pickFolder = async () => {
+    if (busy()) return;
+    const report = analysis.report;
+    const result = await folderPicker.run(() => open({ directory: true, multiple: false }));
+    if (!result.isCurrent() || busy() || analysis.report !== report) return;
+    if (result.status === "error") {
+      toastState.showToast(`Unable to open the folder picker. ${String(result.error)}`, "error");
+    } else if (result.status === "success" && typeof result.value === "string") {
+      await analysis.analyze([result.value]);
     }
   };
-  const pickFolder = async () => {
-    const dir = await open({ directory: true, multiple: false });
-    if (typeof dir === "string") await analysis.analyze([dir]);
-  };
-  return { relocateMissing, updateLoadedReport, pickFolder };
+  return { relocateMissing, pickFolder };
 }

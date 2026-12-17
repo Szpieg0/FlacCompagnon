@@ -1,15 +1,24 @@
 // Thin typed wrappers around the Tauri backend commands.
 
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
+import { analysisWasRun } from "./format";
 import type {
   AddableTag,
+  AlbumBatch,
+  AlbumProgress,
+  AnalysisBatch,
   ConvertSettings,
   ConvertSource,
   ConvertSummary,
   CoverArt,
   DiscogsCredentialStatus,
+  FileAnalysis,
   FolderReport,
+  InspectionEnvelope,
+  InspectionLoudnessPoint,
+  InspectionOverview,
+  InspectionTransform,
   LookupCandidate,
   LookupRelease,
   PlaybackDevice,
@@ -27,8 +36,42 @@ import type {
   TagWriteSummary,
 } from "./types";
 
-export const analyzePaths = (targets: string[]) =>
-  invoke<FolderReport>("analyze_paths", { targets });
+const listedTrack = (file: FileAnalysis) => ({
+  path: file.path,
+  size_bytes: file.size_bytes,
+  modified_unix: file.modified_unix,
+  modified_subsec_nanos: file.modified_subsec_nanos ?? null,
+  analysis_failed: file.error != null,
+  format: file.format,
+  codec: file.codec,
+  channels: file.channels,
+  declared_bits: file.declared_bits,
+  decoder_provenance: file.decoder_provenance ?? null,
+  lossy_bandwidth_checked:
+    file.lossy_bandwidth_checked === true || file.lossy_bandwidth_hint != null,
+  has_album_evidence: file.album_loudness != null,
+});
+
+export const analyzePaths = (targets: string[], files: FileAnalysis[]) =>
+  invoke<AnalysisBatch>("analyze_paths", { targets, listed: files.map(listedTrack) });
+
+export const measureAlbumLoudness = (
+  files: FileAnalysis[],
+  selected: string[],
+  onProgress: (progress: AlbumProgress) => void,
+) =>
+  invoke<AlbumBatch>("measure_album_loudness", {
+    listed: files.map((file) => ({
+      ...listedTrack(file),
+      album_eligible:
+        file.error == null &&
+        file.flac_md5?.state !== "Mismatch" &&
+        analysisWasRun(file, "loudness"),
+      album_loudness: file.album_loudness ?? null,
+    })),
+    selected,
+    onProgress: new Channel(onProgress),
+  });
 
 export const generateSpectrograms = (
   targets: string[],
@@ -53,7 +96,7 @@ export const saveReportJson = (dest: string, report: FolderReport) =>
 // Re-imports a previously-saved JSON report (dropped onto the window).
 export const loadReport = (path: string) => invoke<FolderReport>("load_report", { path });
 
-export const cancelTask = () => invoke("cancel_task");
+export const cancelTask = () => invoke<void>("cancel_task");
 
 export const revealInFolder = (path: string) => invoke("reveal_in_folder", { path });
 
@@ -79,14 +122,14 @@ export const relocatePaths = (missing: string[], root: string) =>
 // backend re-appends the extension itself rather than trusting a full name
 // from the frontend, so the results table's inline rename can never smuggle
 // a different one through even if this wrapper were bypassed. Returns the
-// new path and file name.
-export const renameFile = (path: string, newStem: string) =>
-  invoke<RenameResult>("rename_file", { path, newStem });
+// new path and file name. Listed paths reserve names even for missing tracks.
+export const renameFile = (path: string, newStem: string, listedPaths: string[]) =>
+  invoke<RenameResult>("rename_file", { path, newStem, listedPaths });
 
 // Tags: read-only batch used to pre-fill the thumbnail column and (later)
 // the tag panel. Errors are per-file (e.g. DSD isn't taggable), not thrown.
-export const readTagsBatch = (paths: string[]) =>
-  invoke<TagReadResult[]>("read_tags_batch", { paths });
+export const readTagsBatch = (paths: string[], includePictures = true) =>
+  invoke<TagReadResult[]>("read_tags_batch", includePictures ? { paths } : { paths, includePictures });
 
 // Tags: batch write — the tag panel's Save button. Applies the same edits to
 // every file in `paths`; per-file failures are reported in the summary
@@ -122,8 +165,8 @@ export const listAddableTags = (path: string) =>
 // match the `playback://finished` event to the track that was actually
 // still playing when it fired (a fast stop+replay could otherwise let a
 // stale "finished" from the previous track trigger auto-advance).
-export const playTrack = (path: string, output?: PlaybackOutputSettings) =>
-  invoke<number>("play_track", { path, output });
+export const playTrack = (path: string, output?: PlaybackOutputSettings, startSeconds?: number) =>
+  invoke<number>("play_track", { path, output, ...(startSeconds == null ? {} : { startSeconds }) });
 export const playbackGain = () => invoke<PlaybackGain>("playback_gain");
 export const playbackProfile = (
   profile: string | null = null,
@@ -231,4 +274,22 @@ export const convertFiles = (
     outputRoot,
     settings,
     copyOthers,
+  });
+
+export const openInspection = (id: number, path: string) =>
+  invoke<InspectionOverview>("open_inspection", { id, path });
+export const closeInspection = (id: number) => invoke<void>("close_inspection", { id });
+export const inspectionSpectrum = (id: number, request: InspectionTransform) =>
+  invoke<ArrayBuffer>("inspection_spectrum", { id, request });
+export const inspectionWaveform = (id: number, start: number, end: number, channel: string, split: boolean) =>
+  invoke<InspectionEnvelope[]>("inspection_waveform", { id, start, end, channel, split });
+export const inspectionLoudness = (id: number) =>
+  invoke<InspectionLoudnessPoint[]>("inspection_loudness", { id });
+export const inspectionVersions = (id: number, prefix: string) =>
+  invoke<string[]>("inspection_versions", { id, prefix });
+export const inspectionImage = (id: number, prefix: string, name: string) =>
+  invoke<ArrayBuffer>("inspection_image", { id, prefix, name });
+export const saveInspection = (id: number, stem: string, bytes: ArrayBuffer) =>
+  invoke<string>("save_inspection", bytes, {
+    headers: { "x-inspection-id": String(id), "x-inspection-stem": stem },
   });

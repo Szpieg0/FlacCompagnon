@@ -3,9 +3,11 @@
 //! nested detections included — so a saved analysis can be dropped back onto
 //! the window later and rendered without re-decoding a single audio file.
 
+use std::collections::{HashMap, HashSet};
+
 use serde::{Deserialize, Serialize};
 
-use crate::FolderReport;
+use crate::{FileAnalysis, FolderReport};
 
 mod csv;
 mod file;
@@ -13,8 +15,8 @@ mod phase;
 
 pub use csv::{build_csv, CSV_FILE_NAME};
 pub use file::{
-    open_regular_file, read_json, validate_destination, write_atomic_bytes, write_csv, write_json,
-    MAX_JSON_BYTES,
+    open_regular_file, read_json, validate_destination, write_atomic_bytes,
+    write_atomic_bytes_cancellable, write_csv, write_json, MAX_JSON_BYTES,
 };
 /// Same stem, JSON sibling — `save` always writes both from one dialog pick.
 pub const JSON_FILE_NAME: &str = "FlacCompagnon.json";
@@ -54,14 +56,17 @@ struct JsonReport {
 /// reloaded from, and a reload that lost whatever happened to be hidden at
 /// save time would be a data-loss bug rather than a formatting choice.
 pub fn build_json(report: &FolderReport) -> serde_json::Result<String> {
+    serde_json::to_string_pretty(&json_snapshot(report))
+}
+
+fn json_snapshot(report: &FolderReport) -> JsonReport {
     let mut report = report.clone();
     stabilize_report_floats(&mut report);
-    let wrapped = JsonReport {
+    JsonReport {
         format: JSON_FORMAT_MARKER.to_string(),
         version: JSON_FORMAT_VERSION,
         report,
-    };
-    serde_json::to_string_pretty(&wrapped)
+    }
 }
 
 /// Round the `f64` fields that cross the persisted report boundary.
@@ -76,6 +81,9 @@ fn stabilize_report_floats(report: &mut FolderReport) {
         file.duration_secs = stable_float(file.duration_secs);
         file.cutoff_hz = file.cutoff_hz.map(stable_float);
         file.cutoff_ratio = file.cutoff_ratio.map(stable_float);
+        if let Some(hint) = &mut file.lossy_bandwidth_hint {
+            hint.cutoff_hz = stable_float(hint.cutoff_hz);
+        }
 
         if let Some(offset) = &mut file.dc_offset {
             offset.channel_means.iter_mut().for_each(|mean| {
@@ -153,7 +161,7 @@ fn stable_float(value: f64) -> f64 {
 /// assert!(report::parse_json(r#"{"hello":"world"}"#).is_err());
 /// ```
 pub fn parse_json(text: &str) -> Result<FolderReport, String> {
-    let wrapped: JsonReport = serde_json::from_str(text)
+    let mut wrapped: JsonReport = serde_json::from_str(text)
         .map_err(|e| format!("This doesn't look like a FlacCompagnon JSON report ({e})."))?;
     if wrapped.format != JSON_FORMAT_MARKER {
         return Err("This JSON file wasn't exported by FlacCompagnon.".to_string());
@@ -174,7 +182,42 @@ pub fn parse_json(text: &str) -> Result<FolderReport, String> {
             "This report uses an unsupported detection status. Reanalyze the audio files.".into(),
         );
     }
+    reconcile_repeated_paths(&mut wrapped.report.files)?;
+    for file in &mut wrapped.report.files {
+        file.mark_lossy_codec();
+    }
     Ok(wrapped.report)
+}
+
+// Earlier exports could repeat an identical row. Recover its original order
+// without picking a measurement arbitrarily if two rows disagree.
+fn reconcile_repeated_paths(files: &mut Vec<FileAnalysis>) -> Result<(), String> {
+    let mut first_by_path = HashMap::new();
+    let mut duplicates = HashSet::new();
+    for (index, file) in files.iter().enumerate() {
+        let Some(first) = first_by_path.get(file.path.as_str()) else {
+            first_by_path.insert(file.path.as_str(), file);
+            continue;
+        };
+        let as_value =
+            |row: &FileAnalysis| serde_json::to_value(row).map_err(|error| error.to_string());
+        if as_value(file)? != as_value(first)? {
+            return Err(format!(
+                "This report contains conflicting analysis rows for {:?}.",
+                file.path
+            ));
+        }
+        duplicates.insert(index);
+    }
+    if !duplicates.is_empty() {
+        let mut index = 0;
+        files.retain(|_| {
+            let keep = !duplicates.contains(&index);
+            index += 1;
+            keep
+        });
+    }
+    Ok(())
 }
 
 #[cfg(test)]

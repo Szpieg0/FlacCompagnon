@@ -90,3 +90,62 @@ fn a_missing_root_yields_nothing() {
     let missing = Path::new("/definitely/not/a/real/folder/anywhere");
     assert!(list_audio_files(missing, true).is_empty());
 }
+
+#[test]
+fn cancelling_directory_discovery_discards_the_partial_listing() {
+    let dir = tempfile::tempdir().unwrap();
+    for index in 0..12 {
+        touch(dir.path(), &format!("album-{index}/track.flac"));
+    }
+    let targets = [dir.path().to_string_lossy().into_owned()];
+    let checks = std::cell::Cell::new(0);
+    let cancel = || {
+        checks.set(checks.get() + 1);
+        checks.get() >= 8
+    };
+
+    assert!(gather_targets_cancellable(&targets, true, &cancel).is_none());
+    assert_eq!(checks.get(), 8);
+    assert_eq!(gather_targets(&targets, true).len(), 12);
+}
+
+#[test]
+fn apple_double_sidecars_are_not_counted_as_album_tracks() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    for number in 1..=14 {
+        touch(root, &format!("{number:02}.flac"));
+    }
+    touch(root, "._01.flac");
+    touch(root, "Disc 2/._02.FLAC");
+    let paths = gather_targets(
+        &[
+            root.to_string_lossy().into_owned(),
+            root.join("._01.flac").to_string_lossy().into_owned(),
+        ],
+        true,
+    );
+    assert_eq!(paths.len(), 14, "found {paths:?}");
+    assert_eq!(list_audio_files(root, false).len(), 14);
+}
+
+#[test]
+fn a_chosen_library_is_scanned_even_when_it_or_its_parent_has_a_generated_folder_name() {
+    let directory = tempfile::tempdir().unwrap();
+    let chosen = directory.path().join("spectres");
+    let album = chosen.join("Album");
+    let generated = album.join("spectrograms");
+    std::fs::create_dir_all(&generated).unwrap();
+    let track = album.join("track.flac");
+    std::fs::write(&track, b"track").unwrap();
+    std::fs::write(generated.join("excluded.flac"), b"excluded").unwrap();
+
+    let expected = std::slice::from_ref(&track);
+    for root in [&chosen, &album] {
+        assert_eq!(list_audio_files(root, true).as_slice(), expected);
+        assert_eq!(
+            gather_targets(&[root.to_str().unwrap().into()], true).as_slice(),
+            expected
+        );
+    }
+}
