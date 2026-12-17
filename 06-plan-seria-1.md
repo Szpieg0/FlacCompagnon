@@ -118,5 +118,13 @@ Commity na `Improvements` (lokalnie, niewysłane):
 | `a3ee93d` | p. 13 | Widoczne przekładanie kolumn (uchwyt, podpowiedź) |
 | `6702776` | p. 8 | Kolumna Verdict z legendą; ten sam werdykt i te same ostrzeżenia co w inspektorze |
 | `23e03c6` | p. 20 | Tryb View/Edit w panelu tagów |
+| `aef5e15` | p. 6, 7, 15 | Rust zgłasza na bieżąco etap każdego pliku i każdy skończony plik |
+| `50ff864` | p. 6, 7, 15 | Ekran analizy: ETA, kafelki, etapy, „Now processing”, werdykty na żywo, dziennik (makieta 2b) |
+| `7d69310` | p. 16 | Tryb Fast spektrogramu: liczony w tym samym przejściu co dekodowanie, rysowany od lewej |
+| `c682dd4` | p. 17 | Ładowanie spektrogramu Automatically / On click z przyciskiem „Load spectrogram” |
+| `3304093` | p. 19 | Surowy pełny ekran w stylu Speka (przycisk albo F, wyjście F/Esc) |
+| `d2a202c` | Z1 | README „Inspirations” (tylko fork, nie do PR upstream) |
 
-Zostało: etap D (postęp na żywo z ETA i dziennikiem, spektrogram Fast, Auto/Load, pełny ekran) i commit Z1 (README „Inspirations”, tylko fork).
+Pomiar przed trybem Fast (wersja release): plik 6 min 24/96 kHz: Normal 3,0 s (otwarcie 1,6 s + widmo 1,5 s), Fast 1,8 s; utwór CD 2:30: 0,5 s → 0,4 s. Najwięcej czasu zabiera dekodowanie, więc dalsze przyspieszenie wymagałoby równoległego dekodowania kawałków pliku (pomysł na później).
+
+Etap D skończony. Czeka: zgoda na wysłanie do `origin/Improvements`.
