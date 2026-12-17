@@ -116,7 +116,7 @@ Commity na `Improvements` (lokalnie, niewysłane):
 | `685b40b` | p. 10 | Fala na żywo po lewej od przycisków |
 | `d8dba0e` | p. 5 | Kolumny Folder i Path |
 | `a3ee93d` | p. 13 | Widoczne przekładanie kolumn (uchwyt, podpowiedź) |
-| `a88eddd` | p. 8 | Kolumna Verdict z legendą i tym samym werdyktem w inspektorze |
-| `9313249` | p. 20 | Tryb View/Edit w panelu tagów |
+| `6702776` | p. 8 | Kolumna Verdict z legendą; ten sam werdykt i te same ostrzeżenia co w inspektorze |
+| `23e03c6` | p. 20 | Tryb View/Edit w panelu tagów |
 
 Zostało: etap D (postęp na żywo z ETA i dziennikiem, spektrogram Fast, Auto/Load, pełny ekran) i commit Z1 (README „Inspirations”, tylko fork).
