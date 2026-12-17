@@ -8,13 +8,13 @@ Prywatne notatki z rozmów o forku `Szpieg0/FlacCompagnon`. Nie są częścią a
 | [02-mac-setup-i-uruchamianie.md](02-mac-setup-i-uruchamianie.md) | Przygotowanie Maca, tryb `dev`, własny build, skrót na pulpicie |
 | [03-tauri.md](03-tauri.md) | Czym jest Tauri i jak jest użyte w projekcie |
 | [04-workflow.md](04-workflow.md) | Sposób pracy ustalony na podstawie odpowiedzi autora w issue #3 |
-| [05-pomysly.md](05-pomysly.md) | Lista pomysłów na usprawnienia, z oceną trudności (zastąpiona przez raport poniżej) |
+| [05-pomysly.md](05-pomysly.md) | Pierwsza lista pomysłów (zastąpiona przez raport poniżej) |
 | [reports/Konkurencja FlacCompagnon i pomysły.md](<reports/Konkurencja FlacCompagnon i pomysły.md>) | **Duże badanie konkurencji** i mapa drogowa 50 ulepszeń (funkcje + design) |
 | [research_notes/](research_notes/) | Surowe notatki z badania (7 plików, po angielsku) |
 
 ## Najważniejsze w skrócie
 
 - **Oryginał:** `craft-and-code/FlacCompagnon`. **Fork:** `Szpieg0/FlacCompagnon`, gałąź robocza `Improvements`.
-- **Autor prosi**, żeby z większymi zmianami w interfejsie poczekać na dwa najbliższe wydania (poprawki zgłoszonych issues, potem spektrogram na żądanie i raporty w aplikacji).
+- **Autor prosił**, żeby z większymi zmianami w interfejsie poczekać na dwa wydania. Oba już wyszły (0.11.1 i 0.12.1, 17.12.2026), więc najpierw testujemy je na Macu i opisujemy autorowi, co nadal przeszkadza.
 - **Zasady kodu** są w `AGENTS.md`: kod, komentarze i commity po angielsku, rozmowa z autorem po francusku, test do każdej poprawki.
 - **Stan na 16.12.2026:** `main` w forku = `main` u autora (`c652287`), ostatni tag `v0.11.0`.

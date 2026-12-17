@@ -43,4 +43,12 @@ Potem build, testy na własnych plikach i sprawdzenie, które issues zamknięto,
 - Każda poprawka błędu ma test nazwany od objawu.
 - Pliki do ok. 200 linii, maksymalnie 300.
 - Żadnego `unwrap()` na danych z pliku lub od użytkownika.
-- Nie kopiujemy kodu innych projektów (np. innych detektorów fake-lossless). Implementujemy ze specyfikacji.
+- Cudze projekty można studiować dla pomysłów, ale nie kopiujemy ich kodu, nazw, tekstów ani stałych; implementujemy po swojemu i testujemy na niezależnych danych (zasady zmienione tylko w forku, na gałęzi `Improvements`; oryginał zakazuje czytania cudzego kodu).
+
+## Stan na 17.12.2026
+
+- Wyszły oba wydania, o których pisał autor: **0.11.1** (poprawki) i **0.12.0/0.12.1** (inspektor ścieżki i czytnik raportów). Fork (`main`) jest zsynchronizowany z oryginałem.
+- Prośba o wstrzymanie dużych zmian UI wygasła. Teraz: zbudować 0.12.1 na Macu, przejść własne pliki, opisać autorowi w issue, co nadal przeszkadza, i dopiero potem proponować zmiany.
+- Reguły pracy z cudzym kodem zmieniono na gałęzi `Improvements` (można studiować pomysły, nie wolno odtwarzać implementacji). To zmiana tylko w forku. Gałęzie do PR-ów twórz z `main`.
+- Zaktualizowana mapa drogowa: [reports/Konkurencja FlacCompagnon i pomysły.md](<reports/Konkurencja FlacCompagnon i pomysły.md>).
+
