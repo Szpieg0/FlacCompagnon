@@ -105,7 +105,7 @@ Makiety: [FlacCompagnon – makiety serii 1](https://claude.ai/artifact/QaGpXxtG
 
 ## Postęp (17.12.2026)
 
-Commity na `Improvements` (lokalnie, niewysłane):
+Commity na `Improvements` (wysłane do `origin/Improvements` 17.12; od 19.12 historia przepisana lokalnie, patrz niżej):
 
 | Commit | Punkt | Zmiana |
 | --- | --- | --- |
@@ -128,3 +128,21 @@ Commity na `Improvements` (lokalnie, niewysłane):
 Pomiar przed trybem Fast (wersja release): plik 6 min 24/96 kHz: Normal 3,0 s (otwarcie 1,6 s + widmo 1,5 s), Fast 1,8 s; utwór CD 2:30: 0,5 s → 0,4 s. Najwięcej czasu zabiera dekodowanie, więc dalsze przyspieszenie wymagałoby równoległego dekodowania kawałków pliku (pomysł na później).
 
 Etap D skończony. Czeka: zgoda na wysłanie do `origin/Improvements`.
+
+## Poprawki po testach (19.12.2026)
+
+Siedem uwag po pierwszych testach. Poprawki do istniejących funkcji wlane do ich commitów (historia przepisana, `git rebase --autosquash`), nowe rzeczy jako osobne commity. Commit „Inspirations” znów jest ostatni.
+
+| Commit | Uwaga | Zmiana |
+| --- | --- | --- |
+| `903410e` (przepisany) | 1, 2 | Tryb View pokazuje Encoder i wszystkie tagi rozszerzone; szerokość panelu tagów zmieniana myszką (zapamiętana, podwójne kliknięcie = domyślna) |
+| `551555b` (przepisany) | 3 | Nowy poziom „OK z małym !” dla uwag o masteringu (true peak > 0 dBTP, klik, faza, wąskie wysokie tony). Clipping, dropout i problemy z autentycznością nadal „Doubtful” |
+| `56520b9` (przepisany) | 3 | Ekran analizy nie liczy „OK !” jako problemu |
+| `5e0cdb5` (przepisany) | 4 | Fala obok odtwarzacza bez pustych kropek (słupek opada najwyżej do 80% poprzedniego) |
+| `af5502a` | 5 | Refaktor: odczyt fragmentu utworu w osobnym module (limit 300 linii) |
+| `e50cea9` | 5 | Otwieranie utworu w inspektorze: etapy na żywo, pasek dekodowania, prędkość, czas do końca |
+| `0a6cbb1` | 6 | Menu Spectrograms: Inspector Quality (Normal/Fast) i Inspector Loading (Automatically/On Click) |
+| `2911fed` | 7 | Menu Help i okno pomocy (5 tematów; werdykty i kolumny z tych samych źródeł co tabela) |
+| `22acf9a` | Z1 | README „Inspirations” (tylko fork) |
+
+Kopia sprzed przepisania: tag `backup/before-autosquash`. Wysłanie wymaga `git push --force-with-lease` na `origin/Improvements`; lokalne gałęzie `pr/*` wskazują jeszcze stare commity.
