@@ -46,7 +46,7 @@ Przy okazji znalezione **błędy w aplikacji** (do zgłoszenia autorowi):
 | ~~F1~~ | ~~Szacowany bitrate źródła: kolumna „Est. source” i linia w inspektorze~~ **Zrobione 20.12 (`0f83e6b`), wariant A** | p. 1 | `core/src/analysis/lossy.rs` (nowa funkcja obok `bandwidth_hint`), `types.rs`, `src/types.ts`, `resultColumns.tsx`, `columnHelp.ts`, `AnalysisResults.tsx`, CLI | Klasa z odcięcia według naszej tabeli z korpusu (nie z FtF). Dla plików stratnych zawsze, dla bezstratnych tylko przy wykrytym transkodzie (kodek z wyniku siatki). „Full band” powyżej ~20,8 kHz, „Not tested” gdy nie da się ocenić. Testy na plikach z korpusu (prawda niezależna: wiemy, czym je zakodowano) |
 | ~~F2~~ | ~~Zawyżony bitrate pliku stratnego~~ **Zrobione w tym samym commicie (`0f83e6b`)** | p. 8 | ten sam moduł, `verdict.ts` | ⚠ i „Lossy · check”, gdy klasa z pasma jest wyraźnie niższa od deklarowanego bitrate'u (np. 320 z 192). Istniejący „Bandwidth hint” autora zostaje, liczony tą samą funkcją, żeby się nie rozjechały (AGENTS: jedna funkcja). Prawdziwa metoda forensyczna (Yang 2009, mało małych współczynników MDCT) to osobny projekt na później |
 | F3 | Uczciwe sformułowania | p. 11 | `verdict.ts`, `detections.rs` (teksty), `AnalysisResults.tsx`, Help | „Consistent with an MP3/AAC source”, „Likely fake lossless”, „Not tested: …” zamiast kreski tam, gdzie test nie ma zastosowania (powyżej 48 kHz, WavPack/APE/Musepack, Opus/Vorbis jako źródło). Tylko tekst, układ bez zmian |
-| F4 | Dodawanie brakującej sygnatury MD5 do FLAC | p. 2 | `services/` (nowy moduł zapisu STREAMINFO), `src-tauri/src/commands/`, `menu.rs`, `api.ts`, okno potwierdzenia | MD5 zdekodowanego dźwięku (ten sam układ bajtów co `flac`), zapis 16 bajtów w STREAMINFO przez plik tymczasowy i podmianę, potem ponowna weryfikacja. Pomija pliki z sygnaturą. Test: wynik zgodny z `flac` (MD5 z pliku zakodowanego przez `flac` = MD5 wpisane przez nas po wyzerowaniu) |
+| ~~F4~~ | ~~Dodawanie brakującej sygnatury MD5 do FLAC~~ **Zrobione 20.12 (`1ff2efa`), menu Tools** (zapis 16 bajtów na miejscu zamiast pliku tymczasowego: zachowuje inode, atrybuty i tagi; przy nieudanej weryfikacji przywraca zera) | p. 2 | `services/` (nowy moduł zapisu STREAMINFO), `src-tauri/src/commands/`, `menu.rs`, `api.ts`, okno potwierdzenia | MD5 zdekodowanego dźwięku (ten sam układ bajtów co `flac`), zapis 16 bajtów w STREAMINFO przez plik tymczasowy i podmianę, potem ponowna weryfikacja. Pomija pliki z sygnaturą. Test: wynik zgodny z `flac` (MD5 z pliku zakodowanego przez `flac` = MD5 wpisane przez nas po wyzerowaniu) |
 | F5 | Historia czasów analizy i ETA od pierwszej sekundy | p. 4 | `src-tauri/src/commands/analysis_status.rs` (zapis), nowy plik `analysis-timings.json` w folderze danych aplikacji, `analysisStatusFormat.ts` | Tempo w bajtach/s na grupę plików (CD, hi-res, DSD, stratne) i wątek, ostatnie ~50 analiz. Na starcie szacunek z historii, w trakcie płynne przejście na bieżące tempo. Test jednostkowy funkcji szacunku |
 | F6 | Pamięć wyników między sesjami | p. 9 | `src-tauri/src/commands/analysis.rs` (`ListedEvidence`, `analysis_paths`), nowy moduł cache, `menu.rs` | Wynik pełnej analizy zapisany w folderze danych (ok. 4,5 KB na plik). Ponowne użycie tylko przy tej samej ścieżce, rozmiarze, dacie zmiany i aktualnym dekoderze (istniejąca logika `is_current`). Opcja w menu i „Forget Saved Results…” |
 
@@ -61,10 +61,33 @@ Kolejność: F3 (sam tekst) → F1 → F2 → F4 → F5 → F6. Każdy z testami
 - Dokumentacja: `docs/spectral-cutoff.md` (EN, z tabelą) i FR, `docs/user-guide.md` (EN i FR), README, okno Help (opis kolumny), CLI (`Est. source:`), README „Inspirations” (fixup do commita z inspiracjami).
 - Testy: 7 testów Rust (tabela, granice, ⚠, profile bez szacunku, prawdziwe pliki MP3 z `core/tests/fixtures`), 4 testy frontendu.
 
+## F7: Check for Updates (prośba z 20.12)
+
+- ~~Tools → Check for Updates…~~ **Zrobione 20.12 (`1ff2efa`).** Pyta API GitHuba o `releases/latest` (upstream `craft-and-code/FlacCompagnon`, bo fork nie ma własnych wydań), porównuje wersje (semver), pokazuje notki wydania.
+- **Download** pobiera instalator dla tego komputera (macOS Apple Silicon `.dmg`, Windows `.exe`, Linux `.AppImage`/`.deb`) do Pobranych, sprawdza rozmiar i SHA-256 z pola `digest` GitHuba; zły plik jest kasowany. Nigdy nie nadpisuje istniejącego pliku. **Open Installer** otwiera dmg / uruchamia setup; Linux pokazuje plik.
+- Brak cichej instalacji. Prawdziwy auto-update (`tauri-plugin-updater`) wymaga klucza podpisu w sekretach CI upstreamu i pliku `latest.json` w wydaniu: decyzja właściciela upstreamu, na później.
+- Sprawdzanie przy starcie: pole w oknie, **domyślnie wyłączone** (projekt obiecuje brak ruchu sieciowego bez akcji użytkownika).
+
+## Pomysły na personalizację (do wyboru, 20.12)
+
+Prośba: „co można jeszcze zmienić, aby użytkownik miał większe pole do zmian”. Propozycje, od najbardziej przydatnych:
+
+1. **Okno Preferences (Tools → Preferences…)**: jedno miejsce na ustawienia rozsiane dziś po menu i panelach (rozmiar i kolor spektrogramów, jakość inspektora, sprawdzanie aktualizacji, pamięć wyników z F6).
+2. **Wybór testów przed analizą**: wyłączenie np. głośności, odcisków plików czy weryfikacji MD5, gdy liczy się tylko szybkie sprawdzenie transkodów. Krótszy czas na dużych bibliotekach.
+3. **Czułość werdyktu**: próg „Doubtful” dla zawyżonego bitrate'u (dziś 1,2×), czy ostrzeżenia masteringowe (peak > 0 dBTP, klik) mają zmieniać werdykt, czy tylko dawać pierścień.
+4. **Zestawy kolumn**: zapisane układy („Integralność”, „Mastering”, „Tagi”) przełączane jednym kliknięciem; dziś jest jeden układ.
+5. **Kolumny w eksporcie CSV**: eksport tylko widocznych kolumn albo wybranych.
+6. **Szablony nazw plików** przy zmianie nazwy (np. `%track% - %title%`), dziś zmiana jest ręczna dla jednego pliku.
+7. **Wykluczenia przy skanowaniu**: wzorce folderów i plików do pominięcia (np. `Sample`, `*.part`).
+8. **Liczba wątków analizy**: mniej, gdy komputer ma przy tym pracować, więcej na noc.
+9. **Wygląd**: jasny motyw, gęstość wierszy tabeli, rozmiar czcionki.
+10. **Skróty klawiszowe**: własne przypisania.
+11. **Język interfejsu**: inspektor ma już teksty FR; pełne EN/PL/FR.
+
 ## Pytania do Ciebie
 
 1. ~~Kolumna szacunku: wariant **A** („Est. source”: kodek + klasa) czy **B** (dwie kolumny jak w FtF)?~~ **Wariant A** (20.12)
-2. Polecenie MD5 i pamięć wyników: nowe menu **Tools** czy istniejące menu **File**?
+2. ~~Polecenie MD5 i pamięć wyników: nowe menu **Tools** czy istniejące menu **File**?~~ **Menu Tools** (20.12)
 3. Pamięć wyników **domyślnie włączona** czy wyłączona?
 4. Pliki korpusu na GitHubie: tylko skrypt (pliki generuje się w 3 s), czy dodatkowo spakowane pliki jako załącznik wydania (release) w forku?
 5. Commit `fixup!` do `CLAUDE.md`: wlać teraz (przepisanie historii i `git push --force-with-lease`), czy zostawić jako osobny commit?
@@ -74,3 +97,10 @@ Kolejność: F3 (sam tekst) → F1 → F2 → F4 → F5 → F6. Każdy z testami
 - **Szacunek bitrate'u to wskazówka.** Odcięcie zależy od kodera i wersji (LAME 3.100 i 4.1 mogą się różnić, Fraunhofer często nie ma ostrego odcięcia). Tekst musi mówić „typowe dla”, nie „jest”. Przed wydaniem dobrze sprawdzić tabelę także na LAME 3.100 (`ffmpeg -c:a libmp3lame`).
 - **Zapis do plików użytkownika (F4)** to pierwsza funkcja, która zmienia pliki audio poza edytorem tagów. Potrzebne: potwierdzenie, zapis atomowy, test z `flac -t` po zapisie.
 - **Pamięć wyników (F6)** nie może zwrócić wyniku dla zmienionego pliku. Klucz: ścieżka + rozmiar + czas modyfikacji z nanosekundami + wersja dekodera; wynik analizy częściowej nigdy nie trafia do pamięci.
+
+## Test w zbudowanej aplikacji (20.12, `1ff2efa`)
+
+- Tools → Check for Updates…: „You have the latest version, 0.12.1” (GitHub odpytany na żywo). Pobierania nie dało się przetestować, bo nie ma nowszej wersji; logika wyboru pliku i sumy kontrolnej ma testy jednostkowe.
+- Tools → Add Missing MD5 Signatures… na 10 plikach z korpusu: potwierdzenie „2 FLAC files” (plik z błędnym MD5 pominięty), toast „Added an MD5 signature to 2 files”, ponowna analiza, znaczek „no MD5” zniknął. Niezależnie: `flac -t` OK, `metaflac` pokazuje nowe MD5, `cmp` = dokładnie 16 różnych bajtów, rozmiar bez zmian. Drugie uruchomienie: „No listed FLAC file lacks an MD5 signature.”
+- Kolumna Est. source w aplikacji: ⚠ ~128, ⚠ ~192, ~320, „Not tested” dla 96 kHz.
+- Znalezione przy okazji (już w osobnej sesji): AAC .m4a z FFmpeg „Unreadable”.
