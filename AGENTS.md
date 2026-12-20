@@ -44,6 +44,7 @@ Not a rule to unify things that merely look alike: only things that would have t
 
 ## Frontend rules
 
+- **Reuse the Phémios shared UI wherever it fits the interaction**; follow the [desktop interface guidelines](CONTRIBUTING.md#desktop-interface) for local styling and shared component changes.
 - **One file, one job** (describable in one sentence without "and"). **~200 lines target, 300 hard ceiling**; a long static list is the exception.
 - A component owns its markup, local state and handlers. `index.html` is only `<head>`, a mount node and the module script.
 - Local state stays local (`createSignal`); shared state is lifted to the nearest common owner and passed as reactive props/accessors. Never destructure reactive props or snapshot getters. No global mutable singletons.

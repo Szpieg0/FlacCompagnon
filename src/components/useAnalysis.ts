@@ -73,16 +73,17 @@ export function useAnalysis(props: UseAnalysisArgs) {
       setProgressLabel(`${verb} ${position}/${p.total}${p.file ? ` — ${p.file}` : ""}`);
     });
   };
-  const reset = () => {
-    imported.clear();
-    setReport(null);
-    setTargets([]);
-    setDisplayOrder([]);
-    setReportPath(null);
-    spectrograms.dismiss();
-    setImportError(null);
-    props.onFilesChanged(new Set());
-  };
+  const reset = () =>
+    batch(() => {
+      imported.clear();
+      setReport(null);
+      setTargets([]);
+      setDisplayOrder([]);
+      setReportPath(null);
+      spectrograms.dismiss();
+      setImportError(null);
+      props.onFilesChanged(new Set());
+    });
   const analyze = async (paths: string[]) => {
     if (busy() || paths.length === 0) return;
     setImportError(null);
@@ -185,9 +186,12 @@ export function useAnalysis(props: UseAnalysisArgs) {
     const current = report();
     if (!current || paths.length === 0) return;
     const files = removeRowsKeepingAlbumEvidence(current.files, new Set(paths));
-    applyReport({ ...current, files, has_flac: files.some((f) => f.flac_md5 != null) }, targets());
+    if (files.length === 0) {
+      reset();
+    } else {
+      applyReport({ ...current, files, has_flac: files.some((f) => f.flac_md5 != null) }, targets());
+    }
   };
-  const removeFile = (path: string) => removeFiles([path]);
   /// Keep the renamed row in place. Apply the report in one batch so the
   /// selection can migrate to the new path without seeing a pruned row first.
   const renameFile = (oldPath: string, newPath: string, newFileName: string) => {
@@ -262,7 +266,6 @@ export function useAnalysis(props: UseAnalysisArgs) {
     },
     dismissSpectrogramReport: spectrograms.dismiss,
     cancelTask,
-    removeFile,
     renameFile,
     removeFiles,
     reset,

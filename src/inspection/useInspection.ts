@@ -7,6 +7,7 @@ import { nativeSignalSource } from "./useNativeSignal";
 import type { OpenStep } from "./openingSteps";
 import { previewStream } from "./previewStream";
 import { FAST_FFT, spectrogramLoad, spectrogramSpeed } from "./spectrogramPrefs";
+import type { SpectrumCache } from "./spectrumCache";
 import { useNativeListen, type Playback } from "./useNativeListen";
 import { prefix, readVersion, type Version } from "./versions";
 
@@ -15,6 +16,7 @@ export function useInspection(
   track: FileAnalysis,
   playback: Playback,
   drafts: Map<string, Snapshot>,
+  spectra: SpectrumCache,
   expanded: () => boolean,
 ) {
   const [session, setSession] = createSignal<Session>();
@@ -66,7 +68,7 @@ export function useInspection(
     }
     if (closed) return;
     // The Fast preview already holds the whole-track view the first plot asks for.
-    const seed: Parameters<typeof nativeSignalSource>[2] = fast
+    const seed: Parameters<typeof nativeSignalSource>[3] = fast
       ? {
           request: { start: 0, end: info.duration, fft: FAST_FFT, window: "Hann", channel: "mix" },
           result: stream.complete,
@@ -90,7 +92,7 @@ export function useInspection(
       },
       driver: {
         loudness: () => api.inspectionLoudness(id),
-        signal: nativeSignalSource(id, info, seed),
+        signal: nativeSignalSource(id, info, spectra, seed),
         listen: (_channel, _error, initial) => useNativeListen(playback, track.path, initial),
       },
     });

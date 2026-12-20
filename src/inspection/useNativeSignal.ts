@@ -3,6 +3,7 @@ import * as api from "../api";
 import type { InspectionOverview, InspectionEnvelope } from "../types";
 import type { AnalysisRequest, Options, Spectrum, Summary } from "./model";
 import type { Span } from "./geometry";
+import type { SpectrumCache } from "./spectrumCache";
 
 function lane(data: InspectionEnvelope): Summary {
   return {
@@ -24,32 +25,40 @@ function unpack(buffer: ArrayBuffer, fft: number): Spectrum {
   return { powers, bins, columns, mean };
 }
 
-/** Share the last transform (including in-flight work) across the table and detail view.
- * Its lifetime is that of the verified native source, never the entire album. */
+/** Share verified transforms across sessions and in-flight work within one decode.
+ * A Fast preview's spectrum seeds the first transform; if it stopped short,
+ * that transform is computed the usual way instead. */
 export function nativeSignalSource(
   id: number,
   info: InspectionOverview,
+  cache: SpectrumCache,
   seed?: { request: AnalysisRequest; result: Promise<Spectrum> },
 ) {
-  const key = (r: AnalysisRequest) => JSON.stringify([r.start, r.end, r.fft, r.window, r.channel]);
-  const compute = (request: AnalysisRequest) =>
+  const key = (request: AnalysisRequest) =>
+    JSON.stringify([info.digest, request.start, request.end, request.fft, request.window, request.channel]);
+  const pending = new Map<string, Promise<Spectrum>>();
+  const fetch = (request: AnalysisRequest) =>
     api.inspectionSpectrum(id, request).then((data) => unpack(data, request.fft));
-  // A Fast preview that stopped short is computed the usual way instead.
-  let last: { key: string; result: Promise<Spectrum> } | undefined = seed && {
-    key: key(seed.request),
-    result: seed.result.catch(() => compute(seed.request)),
-  };
-  function transform(request: AnalysisRequest) {
-    if (last?.key === key(request)) return last.result;
-    const result = compute(request);
-    last = { key: key(request), result };
-    void result.catch(() => {
-      if (last?.result === result) last = undefined;
-    });
+  let seeded = seed && { key: key(seed.request), result: seed.result };
+  function compute(request: AnalysisRequest) {
+    const idKey = key(request);
+    const cached = cache.get(idKey);
+    if (cached) return Promise.resolve(cached.spectrum);
+    const existing = pending.get(idKey);
+    if (existing) return existing;
+    const fromSeed = seeded?.key === idKey ? seeded.result : undefined;
+    seeded = undefined;
+    const result = (fromSeed ? fromSeed.catch(() => fetch(request)) : fetch(request))
+      .then((spectrum) => {
+        cache.set(idKey, { digest: info.digest, spectrum });
+        return spectrum;
+      })
+      .finally(() => pending.delete(idKey));
+    pending.set(idKey, result);
     return result;
   }
   return (options: () => Options, span: () => Span) =>
-    useNativeSignal(id, info, options, span, transform);
+    useNativeSignal(id, info, options, span, compute);
 }
 
 /** Drag events may outpace a transform. Only run one, then request the last viewport. */

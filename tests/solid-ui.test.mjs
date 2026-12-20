@@ -59,6 +59,7 @@ let conversionResult, jsonExportError, jsonExportGate, convertImportGates;
 let trackTags, tagReadGate, lookupCandidates, lookupRelease, coverExtraction, tagWriteResult;
 let dropHandler, files, nextCover, openResult, saveResult, analysisGate, analysisResult, spectrogramResult;
 let albumGate, albumResult;
+let inspectionRevisions;
 let cancelGate, reportGate, renameGate, missingFixtures, relocationFixtures;
 let lastSaveOptions;
 const tag = {
@@ -181,7 +182,8 @@ const native = {
         return 42;
       case "open_inspection":
         return {
-          duration: 180, sampleRate: 44100, numberOfChannels: 2, digest: args.path, crc: "12345678",
+          duration: 180, sampleRate: 44100, numberOfChannels: 2,
+          digest: inspectionRevisions.get(args.path) ?? args.path, crc: "12345678",
           overview: { min: [-1], max: [1], rms: [0.5] },
           peaks: { peak: 0.9, truePeak: 0.95, time: 12, channel: 1, count: 0, clips: [] },
         };
@@ -282,6 +284,7 @@ async function appFixture({ fileCount = 3, playbackOutput } = {}) {
   analysisResult = undefined;
   albumGate = undefined;
   albumResult = undefined;
+  inspectionRevisions = new Map();
   spectrogramResult = undefined;
   files = actual.fixtureFiles(fileCount);
   trackTags = new Map();
@@ -357,6 +360,35 @@ test("dropping an album shows a verdict and spectrum before any selection", asyn
   }
 });
 
+test("revisiting a track reuses its spectrum until the audio changes", async () => {
+  const dispose = await inspectionFixture();
+  const count = () => calls.filter(([name]) => name === "inspection_spectrum").length;
+  try {
+    await drop(["/fixture"]);
+    click(button("Full analysis"));
+    await tick();
+    assert.equal(count(), 1);
+    click(button("Inspect next track"));
+    await tick();
+    assert.equal(count(), 2);
+
+    click(button("Inspect previous track"));
+    await tick();
+    assert.equal(button("Save view").disabled, false, "the spectrum is ready to use");
+    assert.equal(count(), 2, "returning to the first track reuses its transform");
+
+    click(button("Inspect next track"));
+    await tick();
+    inspectionRevisions.set(files[0].path, "replaced-audio");
+    click(button("Inspect previous track"));
+    await tick();
+    assert.equal(count(), 3, "the same path with changed bytes needs a new transform");
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
 test("track inspection keeps the table, exposes the report and seeks without pausing", async () => {
   const dispose = await inspectionFixture();
   const sent = (command) => calls.filter(([name]) => name === command).map(([, args]) => args);
@@ -423,6 +455,48 @@ test("track inspection keeps the table, exposes the report and seeks without pau
     assert.equal(root.querySelector(".track-inspector"), null);
   } finally {
     dispose();
+  }
+});
+
+test("Open Report uses the report import and waits for explicit audio inspection", async () => {
+  const dispose = await appFixture();
+  try {
+    openResult = "/fixture/report.json";
+    for (const listener of listeners.get("menu://action") ?? []) listener({ payload: "open_report" });
+    await tick();
+    assert.deepEqual(calls.find(([name]) => name === "load_report")?.[1], { path: openResult });
+    assert.equal(root.querySelectorAll("tr[data-path]").length, 3);
+    assert.equal(calls.some(([name]) => name === "open_inspection"), false);
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("the cover zoom control opens the lightbox", async () => {
+  const dispose = await appFixture();
+  try {
+    trackTags.set(files[0].path, {
+      pictures: [{
+        data_base64: "AA==",
+        mime: "image/png",
+        picture_type: "CoverFront",
+        width: 16,
+        height: 16,
+        size_bytes: 1,
+      }],
+    });
+    await drop(["/fixture"]);
+    assert.equal(button("Enlarge cover"), undefined);
+    click(root.querySelector("tr[data-path] .fname"));
+    await tick();
+    const zoom = button("Enlarge cover");
+    assert.ok(zoom.querySelector('.tag-cover-zoom[aria-hidden="true"]'));
+    click(zoom);
+    assert.ok(root.querySelector(".cover-modal-img"));
+  } finally {
+    dispose();
+    await tick();
   }
 });
 
@@ -1270,6 +1344,49 @@ test("the toolbar trash action stays visible and clears only the loaded listing"
   }
 });
 
+for (const single of [true, false]) {
+  const operation = single ? "the final row" : "all selected rows";
+  test(`removing ${operation} with artwork restores the drop zone`, async () => {
+    const dispose = await appFixture({ fileCount: single ? 1 : 3 });
+    try {
+      trackTags.set(files[0].path, {
+        pictures: [{
+          data_base64: "AA==",
+          mime: "image/png",
+          picture_type: "CoverFront",
+          width: 16,
+          height: 16,
+          size_bytes: 1,
+        }],
+      });
+      await drop(["/fixture/report.json"]);
+      click(single ? root.querySelector("tr[data-path] .fname") : button("Select all tracks"));
+      await tick();
+      assert.ok(button("Enlarge cover"));
+      const filter = root.querySelector('input[placeholder="Filter…"]');
+      input(filter, "Track");
+      click(button(single ? "Remove this row" : "Remove 3 selected tracks from the list"));
+      await tick();
+      assert.equal(root.querySelector("tr[data-path]"), null);
+      assert.equal(root.querySelector(".tag-panel"), null);
+      assert.equal(root.querySelector(".cover-modal"), null);
+      assert.ok(root.querySelector('.dropzone[data-drop-zone="list"]'));
+      assert.equal(button("Write the current listing back over the report it was loaded from"), undefined);
+      assert.equal(filter.value, "");
+      await drop(["/fixture"]);
+      assert.equal(root.querySelectorAll("tr[data-path]").length, files.length);
+      assert.equal(root.querySelector(".tag-panel"), null);
+      click(root.querySelector("tr[data-path] .fname"));
+      await tick();
+      click(button("Enlarge cover"));
+      assert.ok(root.querySelector(".cover-modal-img"));
+    } finally {
+      dispose();
+      await tick();
+    }
+  });
+}
+
 test("clearing the list also clears the filter shown in the toolbar", async () => {
   const dispose = await appFixture();
   try {
@@ -1799,15 +1916,63 @@ test("going back from a saved MusicBrainz release uses the current selection's q
     await tick();
     click(root.querySelectorAll("tr[data-path] .fname")[1]);
     await tick();
-    click(button("Search online…"));
+    const search = button("Search online…");
+    assert.ok(search.querySelector(":scope > svg[aria-hidden=true] + span"));
+    click(search);
     await tick();
-    click(button("Back to results"));
+    const back = button("Back to results");
+    assert.ok(back.querySelector(":scope > svg[aria-hidden=true] + span"));
+    click(back);
     await tick();
     assert.equal(lookupInput().value, "Release Artist Second release");
     assert.equal(
       calls.filter(([command]) => command === "lookup_musicbrainz").at(-1)[1].query,
       "Release Artist Second release",
     );
+  } finally {
+    dispose();
+    await tick();
+  }
+});
+
+test("the side handles resize their own panes and reset to the default width", async () => {
+  const dispose = await appFixture();
+  try {
+    await drop(["/fixture"]);
+    click(root.querySelector("tr[data-path] .fname"));
+    await tick();
+    click(button("Convert files…"));
+    await tick();
+    const left = root.querySelector('[aria-controls="tag-sidebar"]');
+    const right = root.querySelector('[aria-controls="convert-sidebar"]');
+    const tags = root.querySelector("#tag-sidebar");
+    const convert = root.querySelector("#convert-sidebar");
+    const center = root.querySelector(".main-col");
+    assert.equal(tags.nextElementSibling, left);
+    assert.equal(left.nextElementSibling, center);
+    assert.equal(center.nextElementSibling, right);
+    assert.equal(right.nextElementSibling, convert);
+    for (const handle of [left, right])
+      assert.equal(handle.querySelectorAll('svg[aria-hidden="true"]').length, 3);
+    for (const pane of [tags, convert])
+      pane.getBoundingClientRect = () => ({ width: Number.parseFloat(pane.style.width) || 272 });
+    center.getBoundingClientRect = () => ({ width: 650 });
+    const key = (handle, key) =>
+      handle.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    key(left, "ArrowRight");
+    assert.equal(tags.style.width, "288px");
+    assert.equal(convert.style.width, "");
+    key(right, "ArrowLeft");
+    assert.equal(convert.style.width, "288px");
+    assert.equal(tags.style.width, "288px");
+    assert.equal(localStorage.getItem("tagPanelWidth"), "288");
+    assert.equal(localStorage.getItem("convertPanelWidth"), "288");
+    left.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    key(right, "Home");
+    assert.equal(tags.style.width, "");
+    assert.equal(convert.style.width, "");
+    assert.equal(localStorage.getItem("tagPanelWidth"), null);
+    assert.equal(localStorage.getItem("convertPanelWidth"), null);
   } finally {
     dispose();
     await tick();
@@ -2105,6 +2270,41 @@ test("native conversion and cover drops keep their separate targets", async () =
   } finally {
     dispose();
     await tick();
+  }
+});
+
+test("reversing the scroll at the end of the results leaves the wheel in control", async () => {
+  localStorage.clear();
+  const fixture = actual.mountTable(root, actual.fixtureFiles(100));
+  try {
+    await tick();
+    const viewport = root.querySelector(".table-wrap");
+    let scrollTop = 0;
+    const writes = [];
+    Object.defineProperty(viewport, "scrollTop", {
+      get: () => scrollTop,
+      set: (top) => {
+        writes.push(top);
+        scrollTop = top;
+      },
+    });
+
+    // WebKit can report elastic overscroll past the last row before returning
+    // inside the viewport as the user reverses direction.
+    for (const top of [3000, 3003.5, 3001.5, 2996.75, 2981.5]) {
+      scrollTop = top;
+      viewport.dispatchEvent(new Event("scroll"));
+      assert.equal(scrollTop, top);
+    }
+    assert.deepEqual(writes, []);
+    assert.equal([...viewport.querySelectorAll("tr[data-path]")].at(-1)?.dataset.path, fixture.files.at(-1).path);
+
+    fixture.update({ displayedFiles: fixture.files.slice(0, 3), filterKey: "short" });
+    await tick();
+    assert.deepEqual(writes, [0]);
+    assert.equal(root.querySelectorAll("tr[data-path]").length, 3);
+  } finally {
+    fixture.dispose();
   }
 });
 
