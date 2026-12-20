@@ -72,8 +72,8 @@ Kolejność: F3 (sam tekst) → F1 → F2 → F4 → F5 → F6. Każdy z testami
 
 Prośba: „co można jeszcze zmienić, aby użytkownik miał większe pole do zmian”. Propozycje, od najbardziej przydatnych:
 
-1. **Okno Preferences (Tools → Preferences…)**: jedno miejsce na ustawienia rozsiane dziś po menu i panelach (rozmiar i kolor spektrogramów, jakość inspektora, sprawdzanie aktualizacji, pamięć wyników z F6).
-2. **Wybór testów przed analizą**: wyłączenie np. głośności, odcisków plików czy weryfikacji MD5, gdy liczy się tylko szybkie sprawdzenie transkodów. Krótszy czas na dużych bibliotekach.
+1. ~~**Okno Preferences (Tools → Preferences…)**: jedno miejsce na ustawienia rozsiane dziś po menu i panelach (rozmiar i kolor spektrogramów, jakość inspektora, sprawdzanie aktualizacji, pamięć wyników z F6).~~ Zrobione 20.12 (57b42ea) jako **Tools → Settings…** (⌘,): macOS sam zmienia nazwę pozycji z ⌘, na „Settings…”, więc nazwa jest taka wszędzie. Sekcje: Analysis, Spectrograms, Tags and updates. Pamięć wyników (F6) dojdzie tu, gdy powstanie.
+2. ~~**Wybór testów przed analizą**: wyłączenie np. głośności, odcisków plików czy weryfikacji MD5, gdy liczy się tylko szybkie sprawdzenie transkodów. Krótszy czas na dużych bibliotekach.~~ Zrobione 20.12 (57b42ea): Settings → Analysis, 14 testów w 5 grupach + preset „Authenticity and integrity only”. Ponowna analiza z większą liczbą testów dolicza tylko brakujące; werdykt zostaje OK (z uwagą), jeśli autentyczność i MD5 FLAC-a były w zestawie. Przetestowane w .app.
 3. **Czułość werdyktu**: próg „Doubtful” dla zawyżonego bitrate'u (dziś 1,2×), czy ostrzeżenia masteringowe (peak > 0 dBTP, klik) mają zmieniać werdykt, czy tylko dawać pierścień.
 4. **Zestawy kolumn**: zapisane układy („Integralność”, „Mastering”, „Tagi”) przełączane jednym kliknięciem; dziś jest jeden układ.
 5. **Kolumny w eksporcie CSV**: eksport tylko widocznych kolumn albo wybranych.
