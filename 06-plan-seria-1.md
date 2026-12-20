@@ -127,7 +127,7 @@ Commity na `Improvements` (wysłane do `origin/Improvements` 17.12; od 19.12 his
 
 Pomiar przed trybem Fast (wersja release): plik 6 min 24/96 kHz: Normal 3,0 s (otwarcie 1,6 s + widmo 1,5 s), Fast 1,8 s; utwór CD 2:30: 0,5 s → 0,4 s. Najwięcej czasu zabiera dekodowanie, więc dalsze przyspieszenie wymagałoby równoległego dekodowania kawałków pliku (pomysł na później).
 
-Etap D skończony. Czeka: zgoda na wysłanie do `origin/Improvements`.
+Etap D skończony. ~~Czeka: zgoda na wysłanie do `origin/Improvements`.~~ Wysłane (stan `origin/Improvements` = `7da1573` 20.12).
 
 ## Poprawki po testach (19.12.2026)
 
