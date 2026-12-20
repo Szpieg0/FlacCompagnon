@@ -104,3 +104,16 @@ Prośba: „co można jeszcze zmienić, aby użytkownik miał większe pole do z
 - Tools → Add Missing MD5 Signatures… na 10 plikach z korpusu: potwierdzenie „2 FLAC files” (plik z błędnym MD5 pominięty), toast „Added an MD5 signature to 2 files”, ponowna analiza, znaczek „no MD5” zniknął. Niezależnie: `flac -t` OK, `metaflac` pokazuje nowe MD5, `cmp` = dokładnie 16 różnych bajtów, rozmiar bez zmian. Drugie uruchomienie: „No listed FLAC file lacks an MD5 signature.”
 - Kolumna Est. source w aplikacji: ⚠ ~128, ⚠ ~192, ~320, „Not tested” dla 96 kHz.
 - Znalezione przy okazji (już w osobnej sesji): AAC .m4a z FFmpeg „Unreadable”.
+
+## PR-y do upstream (20.12)
+
+Fork: `Improvements` wypchnięty do e211e64 (fast-forward, bez przepisywania historii; commity fixup! i Inspirations zostają na swoich miejscach, bo przesunięcie wymagałoby rebase przez merge z upstream). Szkice PR-ów do craft-and-code/FlacCompagnon:
+
+- #18 `up/readme-formats`: formaty w README (samodzielny)
+- #19 `up/test-corpus`: korpus testowy (samodzielny)
+- #20 `up/aiff-aac`: AIFF wg COMM + notatka o odrzucanych M4A AAC (na #19)
+- #21 `up/source-estimate`: Est. source (na #16)
+- #22 `up/tools-menu`: Tools, brakujące MD5, aktualizacje (na #16)
+- #23 `up/settings`: okno Settings i wybór testów (na #22)
+
+Każda gałąź: tsc, npm test, cargo test, clippy OK.
