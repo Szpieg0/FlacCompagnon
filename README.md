@@ -565,7 +565,9 @@ commit says which idea it followed.
   from scratch on top of FlacCompagnon's own spectrogram code.
 - [Fakin' The Funk?](https://fakinthefunk.net/) (freeware), lossless audio
   checker. Its table inspired the **Folder** and **Path** columns and the
-  idea of one **Verdict** per file that reads at a glance.
+  idea of one **Verdict** per file that reads at a glance, and its declared
+  versus "actual" bitrate inspired the **Est. source** column (our own
+  reference cutoffs, measured on the project's synthetic corpus).
 
 ## References
 
