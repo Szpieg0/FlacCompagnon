@@ -10,6 +10,7 @@ Prywatne notatki z rozmów o forku `Szpieg0/FlacCompagnon`. Nie są częścią a
 | [04-workflow.md](04-workflow.md) | Sposób pracy ustalony na podstawie odpowiedzi autora w issue #3 |
 | [06-plan-seria-1.md](06-plan-seria-1.md) | **Plan pierwszej serii zmian** (punkty 1–20, commity, makiety, pytania) |
 | [08-plan-seria-2.md](08-plan-seria-2.md) | **Plan drugiej serii** (szacowany bitrate, MD5, ETA z historii, pamięć wyników, korpus testowy) oraz stan PR-ów w upstream na 20.12 |
+| [09-mapa-zmian-i-galezi.md](09-mapa-zmian-i-galezi.md) | **Mapa moich zmian**: commit po commicie, gałęzie `up/*`, PR-y i co jest już u autora |
 | [07-spek-studium.md](07-spek-studium.md) | Jak Spek liczy spektrogram szybko i pomysł na tryb Fast |
 | [05-pomysly.md](05-pomysly.md) | Pierwsza lista pomysłów (zastąpiona przez raport poniżej) |
 | [reports/Konkurencja FlacCompagnon i pomysły.md](<reports/Konkurencja FlacCompagnon i pomysły.md>) | **Duże badanie konkurencji** i mapa drogowa 50 ulepszeń (funkcje + design) |
