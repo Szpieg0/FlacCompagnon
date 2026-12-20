@@ -35,8 +35,8 @@ Odcięcie zmierzone przez aplikację (podstawa szacunku bitrate'u, p. 1):
 
 Przy okazji znalezione **błędy w aplikacji** (do zgłoszenia autorowi):
 
-1. **AIFF w ogóle się nie analizuje**: „decode error: incomplete audio stream” dla AIFF z FFmpeg i z `afconvert` Apple. Kontrola liczby ramek w `core/src/decode/mod.rs` (`validate_decoded_frames`) odrzuca plik, czyli Symphonia zwraca mniej ramek, niż deklaruje nagłówek.
-2. **AAC w `.m4a` z FFmpeg i z Apple `afconvert` jest odrzucane**: „AAC requires one explicit full-track edit…” i „missing AAC MP4 timing header”. To celowa ostrożność (brak listy edycji = niepewny początek), ale odrzuca typowe pliki.
+1. ~~**AIFF w ogóle się nie analizuje**: „decode error: incomplete audio stream” dla AIFF z FFmpeg i z `afconvert` Apple. Kontrola liczby ramek w `core/src/decode/mod.rs` (`validate_decoded_frames`) odrzuca plik, czyli Symphonia zwraca mniej ramek, niż deklaruje nagłówek.~~ **Naprawione 20.12**: Twoja poprawka (granica audio wg `COMM`, `50ff864`) została w upstream zastąpiona wspólną poprawką autora, PR #25 `Use the shared AIFF frame boundary fix` (`457e56d`, zmergowany do `main`).
+2. **AAC w `.m4a` z FFmpeg i z Apple `afconvert` jest odrzucane**: „AAC requires one explicit full-track edit…” i „missing AAC MP4 timing header”. To celowa ostrożność (brak listy edycji = niepewny początek), ale odrzuca typowe pliki. ~~Opisać, które kodery to dotyczy~~ **Zapisane w dokumentacji (`5780fee`, w upstream `main` przez PR #25)**; zmiana zasad przyjmowania plików pozostaje decyzją autora (jego czytnik Aède).
 3. WavPack: „Authenticity analysis was not requested” zamiast „Not tested” (pasuje do p. 11).
 
 ## Do zrobienia po akceptacji makiet
@@ -45,7 +45,7 @@ Przy okazji znalezione **błędy w aplikacji** (do zgłoszenia autorowi):
 | --- | --- | --- | --- | --- |
 | ~~F1~~ | ~~Szacowany bitrate źródła: kolumna „Est. source” i linia w inspektorze~~ **Zrobione 20.12 (`0f83e6b`), wariant A** | p. 1 | `core/src/analysis/lossy.rs` (nowa funkcja obok `bandwidth_hint`), `types.rs`, `src/types.ts`, `resultColumns.tsx`, `columnHelp.ts`, `AnalysisResults.tsx`, CLI | Klasa z odcięcia według naszej tabeli z korpusu (nie z FtF). Dla plików stratnych zawsze, dla bezstratnych tylko przy wykrytym transkodzie (kodek z wyniku siatki). „Full band” powyżej ~20,8 kHz, „Not tested” gdy nie da się ocenić. Testy na plikach z korpusu (prawda niezależna: wiemy, czym je zakodowano) |
 | ~~F2~~ | ~~Zawyżony bitrate pliku stratnego~~ **Zrobione w tym samym commicie (`0f83e6b`)** | p. 8 | ten sam moduł, `verdict.ts` | ⚠ i „Lossy · check”, gdy klasa z pasma jest wyraźnie niższa od deklarowanego bitrate'u (np. 320 z 192). Istniejący „Bandwidth hint” autora zostaje, liczony tą samą funkcją, żeby się nie rozjechały (AGENTS: jedna funkcja). Prawdziwa metoda forensyczna (Yang 2009, mało małych współczynników MDCT) to osobny projekt na później |
-| F3 | Uczciwe sformułowania | p. 11 | `verdict.ts`, `detections.rs` (teksty), `AnalysisResults.tsx`, Help | „Consistent with an MP3/AAC source”, „Likely fake lossless”, „Not tested: …” zamiast kreski tam, gdzie test nie ma zastosowania (powyżej 48 kHz, WavPack/APE/Musepack, Opus/Vorbis jako źródło). Tylko tekst, układ bez zmian |
+| F3 | Uczciwe sformułowania (**jeszcze nie zrobione**; błąd 3 z listy wyżej to ten sam temat) | p. 11 | `verdict.ts`, `detections.rs` (teksty), `AnalysisResults.tsx`, Help | „Consistent with an MP3/AAC source”, „Likely fake lossless”, „Not tested: …” zamiast kreski tam, gdzie test nie ma zastosowania (powyżej 48 kHz, WavPack/APE/Musepack, Opus/Vorbis jako źródło). Tylko tekst, układ bez zmian |
 | ~~F4~~ | ~~Dodawanie brakującej sygnatury MD5 do FLAC~~ **Zrobione 20.12 (`1ff2efa`), menu Tools** (zapis 16 bajtów na miejscu zamiast pliku tymczasowego: zachowuje inode, atrybuty i tagi; przy nieudanej weryfikacji przywraca zera) | p. 2 | `services/` (nowy moduł zapisu STREAMINFO), `src-tauri/src/commands/`, `menu.rs`, `api.ts`, okno potwierdzenia | MD5 zdekodowanego dźwięku (ten sam układ bajtów co `flac`), zapis 16 bajtów w STREAMINFO przez plik tymczasowy i podmianę, potem ponowna weryfikacja. Pomija pliki z sygnaturą. Test: wynik zgodny z `flac` (MD5 z pliku zakodowanego przez `flac` = MD5 wpisane przez nas po wyzerowaniu) |
 | F5 | Historia czasów analizy i ETA od pierwszej sekundy | p. 4 | `src-tauri/src/commands/analysis_status.rs` (zapis), nowy plik `analysis-timings.json` w folderze danych aplikacji, `analysisStatusFormat.ts` | Tempo w bajtach/s na grupę plików (CD, hi-res, DSD, stratne) i wątek, ostatnie ~50 analiz. Na starcie szacunek z historii, w trakcie płynne przejście na bieżące tempo. Test jednostkowy funkcji szacunku |
 | F6 | Pamięć wyników między sesjami | p. 9 | `src-tauri/src/commands/analysis.rs` (`ListedEvidence`, `analysis_paths`), nowy moduł cache, `menu.rs` | Wynik pełnej analizy zapisany w folderze danych (ok. 4,5 KB na plik). Ponowne użycie tylko przy tej samej ścieżce, rozmiarze, dacie zmiany i aktualnym dekoderze (istniejąca logika `is_current`). Opcja w menu i „Forget Saved Results…” |
@@ -89,7 +89,7 @@ Prośba: „co można jeszcze zmienić, aby użytkownik miał większe pole do z
 1. ~~Kolumna szacunku: wariant **A** („Est. source”: kodek + klasa) czy **B** (dwie kolumny jak w FtF)?~~ **Wariant A** (20.12)
 2. ~~Polecenie MD5 i pamięć wyników: nowe menu **Tools** czy istniejące menu **File**?~~ **Menu Tools** (20.12)
 3. Pamięć wyników **domyślnie włączona** czy wyłączona?
-4. Pliki korpusu na GitHubie: tylko skrypt (pliki generuje się w 3 s), czy dodatkowo spakowane pliki jako załącznik wydania (release) w forku?
+4. ~~Pliki korpusu na GitHubie: tylko skrypt (pliki generuje się w 3 s), czy dodatkowo spakowane pliki jako załącznik wydania (release) w forku?~~ **Tylko skrypt**: do upstream trafił sam skrypt (PR #19, zmergowany 20.12); spakowanych plików nie dodawano
 5. Commit `fixup!` do `CLAUDE.md`: wlać teraz (przepisanie historii i `git push --force-with-lease`), czy zostawić jako osobny commit?
 
 ## Ryzyka
@@ -109,11 +109,20 @@ Prośba: „co można jeszcze zmienić, aby użytkownik miał większe pole do z
 
 Fork: `Improvements` wypchnięty do e211e64 (fast-forward, bez przepisywania historii; commity fixup! i Inspirations zostają na swoich miejscach, bo przesunięcie wymagałoby rebase przez merge z upstream). Szkice PR-ów do craft-and-code/FlacCompagnon:
 
-- #18 `up/readme-formats`: formaty w README (samodzielny)
-- #19 `up/test-corpus`: korpus testowy (samodzielny)
-- #20 `up/aiff-aac`: AIFF wg COMM + notatka o odrzucanych M4A AAC (na #19)
-- #21 `up/source-estimate`: Est. source (na #16)
-- #22 `up/tools-menu`: Tools, brakujące MD5, aktualizacje (na #16)
-- #23 `up/settings`: okno Settings i wybór testów (na #22)
+- ~~#18 `up/readme-formats`: formaty w README (samodzielny)~~ **Zmergowany 20.12** (`6dfed02`). Autor dołożył własny commit `Align the format table with current audio admission` (`ec969ea`)
+- ~~#19 `up/test-corpus`: korpus testowy (samodzielny)~~ **Zmergowany 20.12** (`f6fec38`)
+- #20 `up/aiff-aac`: AIFF wg COMM + notatka o odrzucanych M4A AAC (na #19). **Częściowo w `main`**: notatka o M4A (`5780fee`) zmergowana razem z #25; część AIFF zastąpiona poprawką autora (#25, `457e56d`). Sam PR #20 nie jest zmergowany
+- #21 `up/source-estimate`: Est. source (na #16). **Jeszcze nie w `main`**
+- #22 `up/tools-menu`: Tools, brakujące MD5, aktualizacje (na #16). **Jeszcze nie w `main`**
+- #23 `up/settings`: okno Settings i wybór testów (na #22). **Jeszcze nie w `main`**
 
 Każda gałąź: tsc, npm test, cargo test, clippy OK.
+
+## Stan upstream po południu 20.12 (zebrane z PR-ów i commitów)
+
+Źródło: `craft-and-code/FlacCompagnon`, `main` = `406ce6f`. PR-y czytane z samych refów gita (bez API), więc **nie wiem, czy któryś jest zamknięty bez mergowania ani co napisali recenzenci**.
+
+- **Zmergowane do `main`:** #18, #19, #24 (`Format Rust spectrogram code for CI`, integracja wcześniejszego #17 przez autora), #25 (wspólna poprawka AIFF + Twoja notatka o M4A). Autor sam wyprowadził też #15 i #16 (poprawka Fast spektrogramu: `Use the accepted attempt for Fast spectrograms`).
+- **Twoja seria 1 jest w `main`** (jako commity, część z przepisaną historią): Partial analysis (#9), kolumna Verdict (#12), ekran analizy na żywo (#14), fala obok odtwarzacza (#11) i panel tagów (#13, w `main` jako `91f3f7d`), menu Help, menu Spectrograms, Fast i pełny ekran. Nie znalazłem w `main` commita o tytule z #10 (`Open the folder picker from the empty start screen`): autor osobno dodał `Restore the drop zone and improve report and cover access` (`af250c7`), więc #10 mógł zostać zastąpiony, ale tego nie sprawdziłem.
+- **Autor dodał własne zmiany w tym samym czasie:** `Cache playback waveforms and prepare the next track`, `Refine the analysis dashboard, results and inspection workflow`, panele boczne z regulowaną szerokością, ponowne użycie zweryfikowanych spektrogramów, `Restore deselection when closing the tag panel` i `Keep the selected track when hiding the tag panel` (poprawki do panelu tagów z #13), uproszczone wyniki zaawansowanej analizy. Przy następnym scalaniu `main` do `Improvements` warto się spodziewać konfliktów w `AnalysisResults`, panelu tagów i stopce.
+- **Do zrobienia po tej stronie:** #21, #22, #23 czekają na decyzję autora. Są zbudowane jeden na drugim (#23 na #22), więc kolejność mergowania ma znaczenie, a po zmergowaniu zmian autora do `main` wymagają ponownego scalenia. Z serii 2 nie ruszone: F3, F5, F6 oraz pomysły 3–11 z listy personalizacji.
