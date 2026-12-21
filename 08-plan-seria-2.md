@@ -151,4 +151,6 @@ Każda gałąź: tsc, npm test, cargo test, clippy OK.
   - ~~#35 `up/fake-bitrate` — etap 1 punktu 7: próg 19 kHz dla ≥300 kbps i klasa „typical of about N kbps”~~
   - ~~#36 `up/estimated-source` — punkt 6: `lattice_codec` w raporcie (MP3 / AAC / „MP3 or AAC” gdy oba detektory trafią — korpus: AAC 256 wychodził jako MP3) i karta „Estimated source” w inspektorze~~
   - ~~#37 `up/compare` — punkt 5: okno Compare (pomiary A/B, test identyczności bitowej, ostrzeżenie o różnych masteringach); tryb albumów na później~~
+  - ~~#38 `up/seek-pause` — pauza podczas przeciągania paska pozycji, jedno przewinięcie po puszczeniu~~
+  - ~~21.12 na prośbę właściciela: PR-y #29–#37 zdjęte ze szkiców (ready for review), #38 otwarty od razu; lokalne gałęzie `up/*` i `local/test-all` usunięte (są na GitHubie), `cargo clean` (36 GB), folder testowy usunięty~~
   - Zostaje: 7 etap 2 (forensyka: wykrycie wcześniejszego kodowania w pliku stratnym, np. 256→320) — wymaga badań, nie kodu na szybko. Tryb albumów w Compare.
