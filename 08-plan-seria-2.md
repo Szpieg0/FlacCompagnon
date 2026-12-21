@@ -147,4 +147,6 @@ Każda gałąź: tsc, npm test, cargo test, clippy OK.
   - ~~#32 `up/drag-out` — przeciąganie wierszy poza okno jako kopia plików (`tauri-plugin-drag` przypięty do 2.1 z tego samego powodu)~~. Upuszczenia do Findera nie dało się sprawdzić z tej sesji (okno na innym biurku, bieżące biurko pełnoekranowe) — do ręcznego sprawdzenia.
   - ~~#33 `up/trap-corpus` — pułapki w korpusie (enhancer à la Platinum Notes, 256→320, pełnopasmowe MP3 320 jak Fraunhofer, ciemny master analogowy; lossyWAV i WavPack hybrid opcjonalne, nieprzetestowane — brak narzędzi)~~
   - ~~#34 `up/xld-log` — logi XLD w `core::eac` (ten sam model i `verify`); fikcyjny log, do sprawdzenia na prawdziwych logach; whipper/CUERipper i podpięcie do UI/CLI później~~
-  - Makieta 5–7 (artefakt LmnX2p6rZgF8Z6U8CUwa4r): okno Compare, karta „Estimated source”, wykrycie fałszywego bitrate'u (etap 1 pasmo, etap 2 forensyka). Patenty: nie znaleziono patentu na „inverse decoder”, najbliższy CN108877816B (inna metoda). Czeka na akceptację właściciela.
+  - Makieta 5–7 (artefakt LmnX2p6rZgF8Z6U8CUwa4r): okno Compare, karta „Estimated source”, wykrycie fałszywego bitrate'u (etap 1 pasmo, etap 2 forensyka). Patenty: nie znaleziono patentu na „inverse decoder”, najbliższy CN108877816B (inna metoda). Zaakceptowana 21.12.
+  - ~~#35 `up/fake-bitrate` — etap 1 punktu 7: próg 19 kHz dla ≥300 kbps i klasa „typical of about N kbps”~~
+  - Dalej: 7 etap 2 (forensyka), 6 karta „Estimated source”, 5 okno Compare (po testach UI).
