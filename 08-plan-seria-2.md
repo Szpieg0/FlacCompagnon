@@ -145,4 +145,6 @@ Każda gałąź: tsc, npm test, cargo test, clippy OK.
   - ~~#30 `up/row-context-menu` — menu pod prawym przyciskiem (Inspect, Play, Show in Finder ⇧⌘R, Copy Path ⌥⌘C, Rename, Remove)~~
   - ~~#31 `up/dock-progress` — pasek postępu w Docku, podskok, plakietka „do przejrzenia”, opcjonalne powiadomienie (`tauri-plugin-notification` przypięty do 2.4, bo 2.5+ wymaga Tauri 2.13)~~
   - ~~#32 `up/drag-out` — przeciąganie wierszy poza okno jako kopia plików (`tauri-plugin-drag` przypięty do 2.1 z tego samego powodu)~~. Upuszczenia do Findera nie dało się sprawdzić z tej sesji (okno na innym biurku, bieżące biurko pełnoekranowe) — do ręcznego sprawdzenia.
-  - Dalej: 3 pliki-pułapki w `tools/test-corpus`, 4 logi XLD, 5–7 makiety (A/B, szacowane źródło, fałszywy bitrate).
+  - ~~#33 `up/trap-corpus` — pułapki w korpusie (enhancer à la Platinum Notes, 256→320, pełnopasmowe MP3 320 jak Fraunhofer, ciemny master analogowy; lossyWAV i WavPack hybrid opcjonalne, nieprzetestowane — brak narzędzi)~~
+  - ~~#34 `up/xld-log` — logi XLD w `core::eac` (ten sam model i `verify`); fikcyjny log, do sprawdzenia na prawdziwych logach; whipper/CUERipper i podpięcie do UI/CLI później~~
+  - Makieta 5–7 (artefakt LmnX2p6rZgF8Z6U8CUwa4r): okno Compare, karta „Estimated source”, wykrycie fałszywego bitrate'u (etap 1 pasmo, etap 2 forensyka). Patenty: nie znaleziono patentu na „inverse decoder”, najbliższy CN108877816B (inna metoda). Czeka na akceptację właściciela.
