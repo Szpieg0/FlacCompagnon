@@ -6,7 +6,7 @@ Lista robocza. Przed większymi zmianami w interfejsie trzeba poczekać na dwa z
 
 | # | Pomysł | Skąd | Trudność | Uwagi |
 | --- | --- | --- | --- | --- |
-| 1 | Spektrogram na żądanie w oknie aplikacji | Issue #3 | — | **Autor robi to sam** w następnym wydaniu. Nie ruszamy |
+| ~~1~~ | ~~Spektrogram na żądanie w oknie aplikacji~~ | ~~Issue #3~~ | ~~—~~ | ~~**Autor robi to sam** w następnym wydaniu. Nie ruszamy~~ **Zrobione 21.12 (`dafd302a`, PR #28 `up/one-file-spectrogram`)** |
 | 2 | Raporty analizy w aplikacji | Odpowiedź autora | — | **Autor robi to sam**. Nie ruszamy |
 | ~~3~~ | ~~Uaktualnić sekcję „Supported formats” w README~~ | ~~Porównanie z kodem~~ | ~~🟢~~ | ~~README mówi, że APE nie jest obsługiwany, a DSD wymaga ffmpeg. Kod (`core/src/scan.rs:14-15`) obsługuje APE, WavPack, Musepack i SACD ISO, a wcześniejsze akapity README mówią o natywnym dekodowaniu~~ **Zrobione 20.12 (`6c9b138`)** |
 | 4 | Szacowany bitrate źródła („to było ~192 kbps”) | Porównanie z FtF | 🔴 | Najbardziej widoczna funkcja FtF. Wymaga nowej metody i walidacji na korpusie. Temat dla autora **Częściowo zrobione 20.12 (`0f83e6b`, kolumna „Est. source”)** |
