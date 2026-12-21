@@ -149,4 +149,5 @@ Każda gałąź: tsc, npm test, cargo test, clippy OK.
   - ~~#34 `up/xld-log` — logi XLD w `core::eac` (ten sam model i `verify`); fikcyjny log, do sprawdzenia na prawdziwych logach; whipper/CUERipper i podpięcie do UI/CLI później~~
   - Makieta 5–7 (artefakt LmnX2p6rZgF8Z6U8CUwa4r): okno Compare, karta „Estimated source”, wykrycie fałszywego bitrate'u (etap 1 pasmo, etap 2 forensyka). Patenty: nie znaleziono patentu na „inverse decoder”, najbliższy CN108877816B (inna metoda). Zaakceptowana 21.12.
   - ~~#35 `up/fake-bitrate` — etap 1 punktu 7: próg 19 kHz dla ≥300 kbps i klasa „typical of about N kbps”~~
-  - Dalej: 7 etap 2 (forensyka), 6 karta „Estimated source”, 5 okno Compare (po testach UI).
+  - ~~#36 `up/estimated-source` — punkt 6: `lattice_codec` w raporcie (MP3 / AAC / „MP3 or AAC” gdy oba detektory trafią — korpus: AAC 256 wychodził jako MP3) i karta „Estimated source” w inspektorze~~
+  - Dalej: 7 etap 2 (forensyka, badanie), 5 okno Compare (po testach UI).
