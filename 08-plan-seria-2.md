@@ -153,4 +153,7 @@ Każda gałąź: tsc, npm test, cargo test, clippy OK.
   - ~~#37 `up/compare` — punkt 5: okno Compare (pomiary A/B, test identyczności bitowej, ostrzeżenie o różnych masteringach); tryb albumów na później~~
   - ~~#38 `up/seek-pause` — pauza podczas przeciągania paska pozycji, jedno przewinięcie po puszczeniu~~
   - ~~21.12 na prośbę właściciela: PR-y #29–#37 zdjęte ze szkiców (ready for review), #38 otwarty od razu; lokalne gałęzie `up/*` i `local/test-all` usunięte (są na GitHubie), `cargo clean` (36 GB), folder testowy usunięty~~
+  - ~~22.12: autor scalił #28–#34; #35 i #36 zamknięte jako powtórzenie #21; #21 i #37 zaktualizowane do bieżącego `main` (w #37 przywrócone `core/examples`, skasowane przez pomyłkę)~~
+  - #38: autor usunął pauzę podczas przeciągania i pyta, czy tak jest dobrze; czeka na test i odpowiedź właściciela
+  - Czekają na autora: #21, #37
   - Zostaje: 7 etap 2 (forensyka: wykrycie wcześniejszego kodowania w pliku stratnym, np. 256→320) — wymaga badań, nie kodu na szybko. Tryb albumów w Compare.
