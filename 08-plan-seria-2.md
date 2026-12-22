@@ -156,5 +156,8 @@ Każda gałąź: tsc, npm test, cargo test, clippy OK.
   - ~~22.12: autor scalił #28–#34; #35 i #36 zamknięte jako powtórzenie #21; #21 i #37 zaktualizowane do bieżącego `main` (w #37 przywrócone `core/examples`, skasowane przez pomyłkę)~~
   - ~~#38: autor usunął pauzę podczas przeciągania; właściciel to zaakceptował, odpowiedź wysłana, tytuł i opis poprawione~~
   - Pomysł: suwak w Advanced (`InspectorPlayback.tsx`) przewija przy każdym ruchu myszki; zrobić jedno przewinięcie po puszczeniu, jak w stopce (po scaleniu #38)
-  - Czekają na autora: #21, #37, #38
+  - ~~#37 scalony 22.12~~
+  - ~~#41 `up/pdf-report` — raport PDF z zaznaczonych utworów (przycisk Generate PDF): strona zbiorcza + strona na plik (tabele, potem spektrogram, fala, głośność); makieta zaakceptowana 22.12 (artefakt Hdg5BpeQc5XWysFtME91KV); biblioteka krilla 0.8; przykładowy PDF dla autora na gałęzi forka `assets/pdf-report`~~
+  - Pomysł: „Est. source” na stronie pliku w PDF (po scaleniu #21)
+  - Czekają na autora: #21, #38, #41
   - Zostaje: 7 etap 2 (forensyka: wykrycie wcześniejszego kodowania w pliku stratnym, np. 256→320) — wymaga badań, nie kodu na szybko. Tryb albumów w Compare.
