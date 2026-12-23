@@ -165,7 +165,7 @@ Każda gałąź: tsc, npm test, cargo test, clippy OK.
 ## 23.12: pady oznaczane jako fałszywki
 
 - ~~Zgłoszenie właściciela: 12 podobnych padów z Logica, 5 oznaczonych „Transcoded”, 7 nie.~~ Przyczyna: pady leżały tuż przy stałym progu AAC (wyniki 0,009–0,017 przy progu 0,0125). Dźwięk tonalny i ciemny podnosi wynik na wszystkich 1024 przesunięciach naraz; prawdziwy kodek tylko na jednym.
-- ~~Poprawka: werdykt z **kontrastu** (o ile najlepsze przesunięcie wystaje ponad resztę tego samego pliku, próg 8), okna KBD dla AAC (używa ich FFmpeg, detektor znał tylko sinus), większe przeszukiwanie MP3 (64×32 zamiast 8×8).~~ Lokalna gałąź `up/tonal-lattice` (`70568fd9`), od `upstream/main` c07b88db. Wypchnięta 23.12, PR w forku: Szpieg0/FlacCompagnon#1. Do autora jeszcze nie wysłane.
+- ~~Poprawka: werdykt z **kontrastu** (o ile najlepsze przesunięcie wystaje ponad resztę tego samego pliku, próg 8), okna KBD dla AAC (używa ich FFmpeg, detektor znał tylko sinus), większe przeszukiwanie MP3 (64×32 zamiast 8×8).~~ Lokalna gałąź `up/tonal-lattice` (`70568fd9`), od `upstream/main` c07b88db. Wypchnięta 23.12, PR do autora: craft-and-code/FlacCompagnon#43 (szkic). Fork `main` (`0d6efa4c`) = najnowszy upstream + #21 + #42 (mono → MP3) + #43.
 - Pomiar: 148 bezstratnych próbek, fałszywe alarmy 69 → 0; 72 fałszywki z padów, wykryte 57 → 69. Analiza 12 padów 94 s → 124 s.
 - Znane pominięcia: MP3 128 po „ulepszaczu” (`enhanced-from-mp3-128.flac`; wcześniej łapany przypadkiem, przez odcięcie góry), 2 z 6 Apple AAC 256 i 1 z 6 MP3 320 na najciemniejszych padach.
 - Do zrobienia: sprawdzić na prawdziwej muzyce (kalibracja to pady i sygnały syntetyczne).
