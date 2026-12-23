@@ -38,6 +38,7 @@ import { DiscontinuityCell } from "./DiscontinuityCell";
 import { HighFrequencyStereoCell } from "./HighFrequencyStereoCell";
 import { LocalPhaseCell } from "./LocalPhaseCell";
 import { LoudnessPeakCell } from "./LoudnessPeakCell";
+import { SourceEstimateCell } from "./SourceEstimateCell";
 import { ChecksCell, SignalCell } from "./AnalysisCells";
 import type { Finding } from "../inspection/evidence";
 import {
@@ -63,6 +64,7 @@ export type ColumnKey =
   | "bits"
   | "realBits"
   | "bitrate"
+  | "estSource"
   | "length"
   | "modified"
   | "size"
@@ -193,6 +195,14 @@ const columns: ColumnDef[] = [
     render: (f) => (
       <td class={f.bitrate_kbps ? undefined : "c-muted"}>{fmtBitrate(f.bitrate_kbps)}</td>
     ),
+  },
+  {
+    key: "estSource",
+    label: "Est. source",
+    sort: "estSource",
+    defaultVisible: true,
+    initialAfter: "cutoff",
+    render: (f) => <SourceEstimateCell f={f} />,
   },
   {
     key: "length",
@@ -475,6 +485,7 @@ const measurementNames: Partial<Record<ColumnKey, string>> = {
   quality: "authenticity",
   detections: "authenticity",
   cutoff: "spectrum",
+  estSource: "spectrum",
   realBits: "bit-depth",
   stereo: "stereo",
   balance: "stereo",
