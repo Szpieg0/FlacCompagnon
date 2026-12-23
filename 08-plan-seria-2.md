@@ -161,3 +161,12 @@ Każda gałąź: tsc, npm test, cargo test, clippy OK.
   - Pomysł: „Est. source” na stronie pliku w PDF (po scaleniu #21)
   - Czekają na autora: #21, #38, #41
   - Zostaje: 7 etap 2 (forensyka: wykrycie wcześniejszego kodowania w pliku stratnym, np. 256→320) — wymaga badań, nie kodu na szybko. Tryb albumów w Compare.
+
+## 23.12: pady oznaczane jako fałszywki
+
+- ~~Zgłoszenie właściciela: 12 podobnych padów z Logica, 5 oznaczonych „Transcoded”, 7 nie.~~ Przyczyna: pady leżały tuż przy stałym progu AAC (wyniki 0,009–0,017 przy progu 0,0125). Dźwięk tonalny i ciemny podnosi wynik na wszystkich 1024 przesunięciach naraz; prawdziwy kodek tylko na jednym.
+- ~~Poprawka: werdykt z **kontrastu** (o ile najlepsze przesunięcie wystaje ponad resztę tego samego pliku, próg 8), okna KBD dla AAC (używa ich FFmpeg, detektor znał tylko sinus), większe przeszukiwanie MP3 (64×32 zamiast 8×8).~~ Lokalna gałąź `up/tonal-lattice` (`70568fd9`), od `upstream/main` c07b88db. **Niewypchnięta, czeka na zgodę.**
+- Pomiar: 148 bezstratnych próbek, fałszywe alarmy 69 → 0; 72 fałszywki z padów, wykryte 57 → 69. Analiza 12 padów 94 s → 124 s.
+- Znane pominięcia: MP3 128 po „ulepszaczu” (`enhanced-from-mp3-128.flac`; wcześniej łapany przypadkiem, przez odcięcie góry), 2 z 6 Apple AAC 256 i 1 z 6 MP3 320 na najciemniejszych padach.
+- Do zrobienia: sprawdzić na prawdziwej muzyce (kalibracja to pady i sygnały syntetyczne).
+- Znaleziony osobny błąd: konwersja **mono → MP3** daje plik o połowę krótszy i oktawę wyższy (`services/src/convert/mp3.rs`, `InterleavedPcm` zakłada stereo). Do osobnej poprawki.
