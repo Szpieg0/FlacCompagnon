@@ -18,16 +18,16 @@ Część o FlacCompagnon opiera się na README i kodzie z repo (wersja 0.11.0). 
 - **Wykrywa sztucznie zwiększoną głębię bitową** (16-bit w kontenerze 24-bit, także ukryty pod szumem), upsampling i DSD zrobione z PCM.
 - **Weryfikuje MD5 we FLAC** (jak `flac -t`) i liczy MD5/CRC32 całych plików.
 - **Dużo pomiarów:** True Peak, LUFS/LRA, DR, DC offset, faza, korelacja L/R, fake stereo, clipping, kliki i dropouty.
-- **Logi EAC** (`core/src/eac/`), DSD i SACD ISO.
+- **Logi EAC** (`core/src/eac/`), DSD i SACD ISO. Od 21.12 także logi XLD (`dc5e031`, PR #34).
 - **Dodatki:** edytor tagów z MusicBrainz/Discogs, konwerter (FLAC/Opus/MP3/WAV), odtwarzacz z korektorem, eksport M3U.
 - **Offline, bez telemetrii.** Raport JSON można wczytać z powrotem.
 
 ## W czym FtF jest lepszy lub prostszy
 
-- **Podaje szacowany bitrate źródła.** FlacCompagnon zwraca tylko wynik (`lattice_score`) i werdykt.
-- **Bada pliki stratne** pod kątem zawyżonego bitrate'u (np. MP3 320 zrobione ze 128).
-- **Szerszy zakres kodeków.** Test transkodowania we FlacCompagnon obejmuje tylko AAC i MP3 przy 32/44,1/48 kHz. Vorbis, Opus czy WMA jako źródło nie zostaną wykryte tą metodą. Kalibracja jest wstępna, z fałszywymi alarmami na sygnałach tonalnych.
-- **Prostszy dla zwykłego użytkownika:** jeden werdykt zamiast wielu kolumn.
+- ~~**Podaje szacowany bitrate źródła.** FlacCompagnon zwraca tylko wynik (`lattice_score`) i werdykt.~~ **Zrobione 25.12 (`b3983dd`, PR #44):** Bitrate i Est. bitrate obok siebie dla każdego pliku.
+- ~~**Bada pliki stratne** pod kątem zawyżonego bitrate'u (np. MP3 320 zrobione ze 128).~~ **Zrobione 25.12 (`b3983dd`, PR #44):** ⚠, gdy pasmo wskazuje na niższy bitrate. Trudne przypadki (256 → 320) nadal niewykrywalne.
+- **Szerszy zakres kodeków.** Test transkodowania we FlacCompagnon obejmuje tylko AAC i MP3 przy 32/44,1/48 kHz. Vorbis, Opus czy WMA jako źródło nie zostaną wykryte tą metodą. ~~Kalibracja jest wstępna, z fałszywymi alarmami na sygnałach tonalnych.~~ **Alarmy na dźwiękach tonalnych poprawione 23.12 (`70568fd`, PR #43):** 69 → 0 na 148 próbkach. Pozostałe kodeki nadal otwarte.
+- **Prostszy dla zwykłego użytkownika:** jeden werdykt zamiast wielu kolumn. **Częściowo:** jest filtr „To review”, kolumna Detections i skrót wyniku nad tabelą; osobną kolumnę Verdict autor usunął.
 - **Dojrzalszy:** detektory Upscaling i Upsampling autor FlacCompagnon sam opisuje jako wymagające walidacji.
 
 ## Źródła

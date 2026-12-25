@@ -178,7 +178,7 @@ Most commercial tools still rely on spectral-cutoff analysis and differ mainly i
   - The developer says it does not claim to detect the exact bitrate, mainly looks for frequency cutoffs, and calls it a "preselection tool". This is a developer statement reproduced in the [Hydrogenaudio FtF announcement thread](https://hydrogenaudio.org/index.php/topic,113798.0.html) and on download listings such as [Softpedia](https://www.softpedia.com/get/Multimedia/Audio/Other-AUDIO-Tools/Fakin-The-Funk.shtml); the exact page is uncertain.
   - Its own site claims audio "optimizers" such as Platinum Notes cannot fool it — [WaxCheck comparison](https://waxcheck.app/en/compare/).
   - It can reveal a WAV upsampled from a lower-quality source — [Digital DJ Tips 2022](https://www.digitaldjtips.com/fakin-the-funk-returns-for-mac/).
-  - [FC: gap] FC gives no estimate of the source bitrate.
+  - ~~[FC: gap] FC gives no estimate of the source bitrate.~~ **Done (Est. bitrate for every file, 25.12, `b3983dd`, PR #44).**
 - **Spectro**: cutoff-based ("the frequency cutoff that upconversion can't hide") — [Product Hunt](https://www.producthunt.com/products/spectro). Verdicts and confidence, per the developer's listings and post ([AlternativeTo](https://alternativeto.net/software/spectro--fake-lossless-detector/about/); [DEV](https://dev.to/doublelab/i-built-a-macos-app-to-detect-fake-lossless-audio-a46)):
   - FAKE means a hard cutoff typical of MP3/AAC in a lossless container.
   - MEDIUM is a grey zone, often 256–320 kbps lossy.
@@ -188,7 +188,7 @@ Most commercial tools still rely on spectral-cutoff analysis and differ mainly i
 - **Audio Fake Detector PRO**:
   - Splits each file into segments and decides by majority vote on the spectral "wall" (cutoff) — [project page](https://alessandrocomito.github.io/audiofakedetectorpro/).
   - v5.4 rules: a bitrate below 170 kbps acts as a pre-filter; lossy formats (MP3, M4A, AAC, OGG, Opus, WMA) with a hard cutoff at or below 16.5 kHz are flagged — [VideoHelp](https://forum.videohelp.com/threads/420390-Audio-Fake-Detector-PRO).
-  - [FC: gap] for lossy-file checks. [FC: partial] for segment voting: FC's lattice score pools frames, but no per-segment UI exists.
+  - ~~[FC: gap] for lossy-file checks.~~ **Done (⚠ on Est. bitrate, 25.12, PR #44).** [FC: partial] for segment voting: FC's lattice score pools frames, but no per-segment UI exists.
 - **AudioAuditor**: looks for "frequency cutoffs and encoding artifacts", plus an MQA-signature check — [AIMusicPreneur](https://www.aimusicpreneur.com/ai-tools/audioauditor/); [Bedroom Producers Blog](https://bedroomproducersblog.com/2026/07/28/audioauditor/). [FC: gap] MQA.
 - **Lossless Audio Checker**: dedicated tests for upsampling, upscaling and transcoding (AAC only in the early version). The authors' validation reported 100% for upscaling and transcoding and 91.3% for upsampling — [AES 17972](https://www.aes.org/e-lib/browse.cfm?elib=17972). Users quote its verdicts as "Clean" and "upsampled" — [Hydrogenaudio](https://hydrogenaudio.org/index.php/topic,112815.0.html). [FC: covered] FC implements the same family of tests, plus MP3.
 - **auCDtect / AudioChecker / TAU**:
@@ -240,7 +240,7 @@ Multi-threaded batch scanning is standard. The more advanced library features ar
   - Multi-threaded, automated batch processing — [Softpedia](https://www.softpedia.com/get/Multimedia/Audio/Other-AUDIO-Tools/Fakin-The-Funk.shtml).
   - "Quickly and automatically" analyzes music imported from internal or connected drives — [DJ TechTools 2018](https://djtechtools.com/2018/01/30/review-fakin-funk-low-bitrate-detection-utility/).
   - No evidence found of a results database, incremental rescans or watch folders.
-- AFD PRO v6.0 "added resume support: on next launch, if an interrupted session is found for the same folder…" — [VideoHelp](https://forum.videohelp.com/threads/420390-Audio-Fake-Detector-PRO). [FC: gap]
+- AFD PRO v6.0 "added resume support: on next launch, if an interrupted session is found for the same folder…" — [VideoHelp](https://forum.videohelp.com/threads/420390-Audio-Fake-Detector-PRO). ~~[FC: gap]~~ **Partly done** (adding the folder again analyzes only the remaining files; not across sessions).
 - The "lac" Rust wrapper around Lossless Audio Checker adds per-folder logs and rechecks only changed files — [lib.rs](https://www.lib.rs/crates/lac). [FC: gap] FC has no cache or incremental rescan; JSON reload is a manual substitute.
 - choon: "measuring is slow and reading is quick: measure once, read under many thresholds", with thresholds kept in a profile file — [docs.rs](https://docs.rs/crate/choon/0.2.0). [FC: partial] FC's thresholds are tunable in `core/` only. Notes `05-pomysly.md` mention a provenance mechanism in `core/src/provenance.rs`.
 - SoundAudit runs transcode analysis with a worker pool (`--workers 4`) — [PyPI](https://pypi.org/project/soundaudit/). WaveCheck runs in parallel and offline — [AlternativeTo](https://alternativeto.net/software/wavecheck/about/). [FC: covered] FC also analyzes in parallel.
@@ -265,7 +265,7 @@ FtF's strength is "act on the fakes": rename, copy, move or recycle them, export
   - Plays back flagged files, views and saves the frequency-spectrum graph, exports the list of fakes as a text file, and renames files automatically — [DJ TechTools 2018](https://djtechtools.com/2018/01/30/review-fakin-funk-low-bitrate-detection-utility/).
   - Renames, copies or moves lower-quality files, or sends them to the recycle bin; drag and drop to Mp3Tag or Explorer — [Softpedia](https://www.softpedia.com/get/Multimedia/Audio/Other-AUDIO-Tools/Fakin-The-Funk.shtml); [PCDJ](https://pcdj.com/batch-detect-the-true-quality-of-your-audio-files/).
   - "Can move or delete fake files for you" — [WaxCheck comparison](https://waxcheck.app/en/compare/).
-- AFD PRO v7.7 writes LOG, CSV and HTML reports — [OlderGeeks](https://www.oldergeeks.com/downloads/file.php?id=4938). [FC: gap] HTML report; [FC: planned] in-app report view.
+- AFD PRO v7.7 writes LOG, CSV and HTML reports — [OlderGeeks](https://www.oldergeeks.com/downloads/file.php?id=4938). ~~[FC: gap] HTML report; [FC: planned] in-app report view.~~ **Done (PDF report, PR #41, and the in-app view since 0.12.0; no HTML).**
 - AudioChecker writes details to a log file — [AlternativeTo](https://alternativeto.net/software/audiochecker/about).
 - Crate Cleaner shows the fakes "in your library and crates", with a per-crate Pre-Gig Check — [Crate Cleaner](https://cratecleaner.com/compare/fakin-the-funk-alternative/). The open-source cratecleaner roadmap mentions moving duplicates instead of deleting them — [awesome.ecosyste.ms](https://awesome.ecosyste.ms/projects/github.com%2Fricopella%2Fcratecleaner).
 - FLAC Detective is read-only by default and exposes a Python API. Its docs recommend confirming critical cases visually with Spek — [PyPI](https://pypi.org/project/flac-detective/0.12.0/).
@@ -274,13 +274,13 @@ FtF's strength is "act on the fakes": rename, copy, move or recycle them, export
 - FC today (local `README.md`):
   - CSV, JSON and M3U exports follow the table order, but "every export keeps working off the full list, filtered or not". Rows removed with the trash icon are excluded.
   - Spectrogram PNGs are written to disk; the table supports inline rename.
-  - [FC: partial] for "export only fakes" and for file actions.
+  - [FC: partial] for "export only fakes" and for file actions. **Update 25.12:** PDF for selected tracks (PR #41); CSV and M3U still use the full list.
 
 ### Inferences
 - Concrete quick wins:
-  - "Export filtered/selected rows" (CSV, M3U, text list of fakes).
-  - Opt-in bulk actions on flagged rows: reveal in Finder, copy or move to a "Suspicious" folder, move to Trash, rename with a verdict or estimated-bitrate suffix.
-  - Drag rows out of the table to Finder or to a tag editor.
+  - "Export filtered/selected rows" (CSV, M3U, text list of fakes). **Update 25.12:** done for PDF only (PR #41).
+  - Opt-in bulk actions on flagged rows: reveal in Finder, copy or move to a "Suspicious" folder, move to Trash, rename with a verdict or estimated-bitrate suffix. **Update 25.12:** reveal in Finder is done (PR #30), the rest is open.
+  - ~~Drag rows out of the table to Finder or to a tag editor.~~ **Done (22.12, PR #32).**
   - A self-contained HTML report that is easy to share.
 - Writing the verdict to an opt-in tag (for example COMMENT or a custom field), which DJ software can show as a column, appears unclaimed by competitors. It modifies files, so it must be explicit and reversible.
 

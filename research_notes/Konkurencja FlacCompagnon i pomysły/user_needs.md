@@ -78,17 +78,17 @@ FC already covers jobs 1–3 for lossless files and part of job 4. The DJ-specif
 - **Job A, screening downloads:** [FC: covered] for lossless files (Upscaling/Upsampling/Transcoding at 32/44.1/48 kHz). The gap is workflow rather than detection:
   - An "inbox" or watch-folder mode that analyses new files automatically. [FC: gap]
   - A converter option that skips or flags failed files ("convert only verified"). [FC: gap]
-- **Job B, DJ vetting:** "fake WAV/AIFF/FLAC from an MP3/AAC" is covered by the lattice test [FC: covered]. The single most-cited DJ job, a fake 320 MP3 (an MP3 re-encoded from a lower bitrate), is not, because lossy files are not checked for their bitrate. [FC: gap]
-  - FC also has no estimate of the source bitrate, which DJs read as the answer ("this was ~128 kbps"). [FC: gap]
+- **Job B, DJ vetting:** "fake WAV/AIFF/FLAC from an MP3/AAC" is covered by the lattice test [FC: covered]. The single most-cited DJ job, a fake 320 MP3 (an MP3 re-encoded from a lower bitrate), ~~is not, because lossy files are not checked for their bitrate. [FC: gap]~~ **Done (⚠ on Est. bitrate, 25.12, PR #44; cases such as 256 → 320 are still missed).**
+  - ~~FC also has no estimate of the source bitrate, which DJs read as the answer ("this was ~128 kbps"). [FC: gap]~~ **Done (25.12, `b3983dd`, PR #44).**
   - Speed is adequate thanks to parallel analysis, but rescans start from scratch with no cache. [FC: partial]
-- **Job C, hi-res:** [FC: covered] (Upsampling, padded or hidden bit depth, PCM-sourced DSD, Hi-Res/DSD badges). The HDtracks case suggests users need shareable evidence for a refund or replacement request. Today that means CSV/JSON plus PNG spectrograms [FC: partial]. An in-app report is planned [FC: planned]. An exportable one-page evidence sheet (PDF/HTML: verdict, explanation, spectrogram) would close the gap.
+- **Job C, hi-res:** [FC: covered] (Upsampling, padded or hidden bit depth, PCM-sourced DSD, Hi-Res/DSD badges). The HDtracks case suggests users need shareable evidence for a refund or replacement request. Today that means CSV/JSON plus PNG spectrograms [FC: partial]. An in-app report is planned [FC: planned]. ~~An exportable one-page evidence sheet (PDF/HTML: verdict, explanation, spectrogram) would close the gap.~~ **Done (PDF report, PR #41).**
 - **Job D, rips and integrity:**
   - FLAC MD5, whole-file MD5/CRC32 and comparing EAC log CRCs with current files: [FC: covered].
   - AccurateRip/CTDB verification of existing rips: [FC: gap].
   - Monitoring integrity over time ("did anything change since last month?") needs stored baselines, so it depends on a results cache or database. [FC: gap]
-- **Job E, which copy to keep:** duplicate finder and A/B comparison [FC: gap]. DR, LUFS and LRA are measured [FC: partial]; a side-by-side comparison of versions is missing.
+- **Job E, which copy to keep:** duplicate finder and A/B comparison [FC: gap]. DR, LUFS and LRA are measured [FC: partial]; ~~a side-by-side comparison of versions is missing.~~ **Done (22.12, PR #37).**
   - Existing de-duplicators rank copies by format and bitrate, not by authenticity (see section 3). FC's verdicts could be the tie-breaker none of them has.
-- **Job F, professionals:** measurements (true peak, LUFS, clipping, DC, phase) [FC: covered]. A quick "drag one file, get one report" path and an evidence export would serve them [FC: partial/planned].
+- **Job F, professionals:** measurements (true peak, LUFS, clipping, DC, phase) [FC: covered]. A quick "drag one file, get one report" path and an evidence export would serve them ~~[FC: partial/planned].~~ **Done (one-file spectrogram, PR #28, and PDF report, PR #41).**
 
 ### Gaps
 - None of the Reddit, DJ TechTools forum or Digital DJ Tips comment threads could be read in full, so the share of each job and typical library sizes are unknown.
@@ -194,8 +194,8 @@ Users combine tools for three reasons: each covers one job, verdicts are not tru
   - de-duplication [FC: gap]
   - AccurateRip/CTDB [FC: gap]
   - DJ-library import [FC: gap]
-  - checking the bitrate of lossy files [FC: gap]
-  - A/B or null comparison [FC: gap]
+  - ~~checking the bitrate of lossy files [FC: gap]~~ **Done (25.12, PR #44).**
+  - ~~A/B or null comparison [FC: gap]~~ **Done (two files, 22.12, PR #37).**
 - **Differentiation:** the 2025–2026 wave of detectors is crowded and mostly cutoff-based (Spectro, WaveCheck, AudioDeck, lossless-checker). FC's evidence beyond the cutoff (codec quantization lattice, hidden bit-depth grid, upsampling and DSD checks) is a real differentiator, but only if the UI makes it visible and explains it (see section 5).
 - **Self-hosting:** Docker web apps with HTTP APIs (simpleaudiospectral, AudioDeck, flaccheck's web UI) point to a NAS/home-server persona. FC's CLI partly serves it [FC: partial]. A headless or server mode with a web UI is a gap but a low priority for a macOS desktop "all-in-one".
 
@@ -304,9 +304,9 @@ No meaningful evidence was found of complaints about price.
 - **Same audio, same verdict.** auCDtect's FLAC-versus-WAV inconsistency and the FtF "corrupted after ALAC→FLAC" report show that users judge reliability by whether the same audio gets the same verdict in any container. An automated test that FLAC, WAV and ALAC copies of one track get identical authenticity verdicts, plus a documented statement of that, would build trust. [FC: unknown; worth adding to the test corpus]
 - **Mac distribution.** FC's own README says the macOS build is Apple Silicon, but not signed with a Developer ID and not notarized. Gatekeeper reports the app as "damaged" and users must run `xattr -dr com.apple.quarantine` (local check of `/home/user/FlacCompagnon/README.md`, section "Installing on macOS (unsigned build)"). A rival uses exactly this point against FtF, so signing and notarization are a concrete Mac trust and polish issue. [FC: gap]
 - **Readability.**
-  - A log/linear frequency toggle. [FC: planned viewer; feature gap]
+  - ~~A log/linear frequency toggle. [FC: planned viewer; feature gap]~~ **Done (0.12.0).**
   - Selectable colour maps, including a colour-blind-safe one. [FC: gap]
-  - Labelled reference lines (see section 5). [FC: gap]
+  - ~~Labelled reference lines (see section 5). [FC: gap]~~ **Done (21.12, PR #28).**
 
   These answer long-standing Spek and Audacity complaints.
 - **Actions after a verdict:** Finder tags, move or quarantine, a "fakes" playlist, writing the verdict into a comment tag. These turn a report into a library tool. [FC: gap; M3U export exists, so partial]
@@ -352,10 +352,10 @@ The feature sets of tools launched in 2025–2026 act as revealed demand: Finder
 - **What users praise.** A Trustpilot reviewer of Spectro valued that it "tells you the real bitrate and cutoff frequency". Only two reviews exist, TrustScore 3.8 (search summary). — [Trustpilot: Spectro](https://uk.trustpilot.com/review/getspectro.app)
 
 ### Inferences
-- **Spectrogram inside the tagger:** [FC: partial]. FC has a tag editor, and spectrograms exist as PNG files. The planned in-app viewer [FC: planned] closes the request if it is reachable from the tag editor or table row, for example with a keyboard shortcut or a quick preview pane.
-- **Log scale, colour maps, zoom and excerpt selection:** [FC: gap]. Design them into the planned viewer from the start.
+- ~~**Spectrogram inside the tagger:** [FC: partial]. FC has a tag editor, and spectrograms exist as PNG files. The planned in-app viewer [FC: planned] closes the request if it is reachable from the tag editor or table row, for example with a keyboard shortcut or a quick preview pane.~~ **Done** (inspector opens from the table row).
+- ~~**Log scale, colour maps, zoom and excerpt selection:** [FC: gap]. Design them into the planned viewer from the start.~~ **Done** (inspector, 0.12.0).
 - **Batch PNG export:** [FC: covered].
-- **Estimated source bitrate and codec name** ("likely MP3 ~128 kbps", "likely AAC"): [FC: gap]. Users read these as the answer, and competitors show them. FC's lattice test already distinguishes AAC from MP3, so naming the codec may be closer than estimating the bitrate (needs maintainer validation).
+- **Estimated source bitrate and codec name** ("likely MP3 ~128 kbps", "likely AAC"): [FC: gap]. Users read these as the answer, and competitors show them. FC's lattice test already distinguishes AAC from MP3, so naming the codec may be closer than estimating the bitrate (needs maintainer validation). **Update 25.12: bitrate done** (PR #44); the codec name is not shown.
 - **DJ-software import** (Rekordbox XML, M3U8, Serato crates, Traktor NML) and Finder tags: [FC: gap]. M3U export [FC: covered] is the reverse direction.
 - **Best-version duplicates, AcoustID, whole-library integrity with history:** [FC: gap]. MD5 verification exists, but there is no persistent store.
 - **MQA and AI-audio flags:** [FC: gap], low priority.
@@ -426,14 +426,14 @@ They also warn that a spectrogram cannot prove a file is genuine. All of this ca
 
 ### Inferences
 These ideas would turn FC's verdicts into something users can check and learn from. The evidence behind each is in the findings above; the specific UI is a proposal.
-- **"Why this verdict?" card for each file:** [FC: gap; could live in the planned in-app report]
+- **"Why this verdict?" card for each file:** [FC: gap; could live in the planned in-app report] **Update 25.12: partly done** (findings, evidence and reasons in the inspector).
   - Which test fired, in plain language, for example "AAC quantization pattern found at 44.1 kHz" or "only 16 of 24 bits carry signal".
   - The measured evidence: score against threshold, the spectrogram with the relevant region marked, a bit-depth histogram.
   - Known caveats, such as dark or old recordings, vinyl, or tonal material for the lattice test.
   - What to do next: find another source, check the EAC log, compare with a known-good copy.
 - **Confidence tiers instead of a binary verdict:** "Genuine / Likely genuine / Inconclusive / Likely transcoded / Transcoded". Users reward honesty about uncertainty, as with Spectro's MEDIUM. [FC: partial/unknown]
 - **Agreement summary:** "3 independent checks: transcoding ✓ clean, bit depth ✓ real, FLAC MD5 ✓ OK; EAC log CRCs match". This uses checks FC already runs. [FC: covered data, gap in presentation]
-- **Teaching overlays in the planned viewer:** [FC: planned viewer, gap for overlays]
+- **Teaching overlays in the planned viewer:** [FC: planned viewer, gap for overlays] **Update 25.12: partly done** (16/20/22 kHz lines and log/linear switch).
   - Toggleable lines at 16, 19, 19.5, 20 and 20.5 kHz with labels such as "typical MP3 128k / V0 / 320k lowpass".
   - A 22.05/24 kHz line for hi-res files.
   - Mirror-axis hint.
@@ -441,7 +441,7 @@ These ideas would turn FC's verdicts into something users can check and learn fr
 - **Reference comparison:**
   - FC can already encode MP3 and Opus. It could render a short excerpt as MP3 128/320 kbps (and Opus) on the fly and show those spectrograms next to the original, which is the "compare with a known reference" method guides teach.
   - Alternatively the user picks a known-good copy, which ties into A/B comparison. [FC: gap]
-- **Built-in "Learn" panel:** short illustrated explanations with example images of genuine, transcoded, upsampled, vinyl and dark-recording files. It would include a note that a spectrogram cannot prove a file is genuine, and that most people cannot hear hi-res versus CD. This serves casual users without lecturing them. [FC: gap]
+- **Built-in "Learn" panel:** short illustrated explanations with example images of genuine, transcoded, upsampled, vinyl and dark-recording files. It would include a note that a spectrogram cannot prove a file is genuine, and that most people cannot hear hi-res versus CD. This serves casual users without lecturing them. [FC: gap] **Update 25.12: partly done** (Help window explains results, columns and terms; no example images).
 - **Published validation corpus and results:** false positives on genuine CD rips, classical and vinyl. This is the best defence against the Lossless Audio Checker-style reputation. [FC: gap]
 
 ### Gaps
@@ -510,13 +510,13 @@ Evidence strength: H = several independent sources, M = one or two sources or re
 
 1. **Signed and notarized macOS build**, keeping the Apple Silicon build. Removes the "damaged app" Gatekeeper wall. Rivals attack FtF on exactly this. Evidence M. [FC: gap]
 2. **"Why this verdict?" card, confidence tiers including Inconclusive, and an agreement summary of FC's independent checks.** Evidence H. [FC: gap in presentation; data covered]
-3. **Planned spectrogram viewer done right:** log/linear toggle, zoom, excerpt selection, colour maps (including a colour-blind-safe one), labelled reference lines, opened straight from the table and the tag editor. Evidence H. [FC: planned plus gap]
+3. **Planned spectrogram viewer done right:** log/linear toggle, zoom, excerpt selection, colour maps (including a colour-blind-safe one), labelled reference lines, opened straight from the table and the tag editor. Evidence H. [FC: planned plus gap] **Update 25.12: mostly done** (inspector 0.12.0, lines PR #28; no palette tested for colour-blind users).
 4. **Results cache or library database:** incremental rescans, history, and integrity drift over time (stored MD5s), so the "bit rot" job is covered. Evidence M/H. [FC: gap]
-5. **Lossy-file bitrate verification and estimated source codec/bitrate:** the main DJ job and the answer FtF and Spectro users expect. Evidence H. [FC: gap; needs research and validation by the maintainer]
+5. ~~**Lossy-file bitrate verification and estimated source codec/bitrate:** the main DJ job and the answer FtF and Spectro users expect. Evidence H. [FC: gap; needs research and validation by the maintainer]~~ **Done (25.12, PR #44, cutoff-based; the codec is not named).**
 6. **Actions after the verdict:**
    - macOS Finder tags and colour labels
    - move or quarantine fakes
-   - "Reveal in Finder"
+   - ~~"Reveal in Finder"~~ **Done (PR #30).**
    - write the verdict into a comment or grouping tag so it shows in DJ software
    - export a "fakes" playlist
    - converter option to skip failed files
@@ -524,11 +524,11 @@ Evidence strength: H = several independent sources, M = one or two sources or re
    Evidence M. [FC: gap; M3U export covered]
 7. **DJ-library import:** Rekordbox XML, M3U8, Serato crates, Traktor NML, so DJs can scan exactly what they will play. Evidence M. [FC: gap]
 8. **Duplicate finder that ranks by authenticity, then measurements, then format,** with a copy-not-delete default. Evidence H. [FC: gap]
-9. **A/B comparison of two versions:** synced spectrograms, DR/LUFS side by side, an optional null or difference view, with a warning that different masterings will not null. Evidence M. [FC: gap]
-10. **Evidence or report export (PDF/HTML):** for refund requests and sharing. Evidence M. [FC: planned in-app report; export gap]
+9. **A/B comparison of two versions:** synced spectrograms, DR/LUFS side by side, an optional null or difference view, with a warning that different masterings will not null. Evidence M. [FC: gap] **Update 25.12: partly done** (measurements and audio match, PR #37; no synced spectrograms).
+10. ~~**Evidence or report export (PDF/HTML):** for refund requests and sharing. Evidence M. [FC: planned in-app report; export gap]~~ **Done (PDF, 22.12, PR #41).**
 11. **AccurateRip/CTDB verification of existing rips**, with or without a cue file. This would complement the EAC log CRC check. Evidence M. [FC: gap; needs online lookups, which conflicts with the fully offline design, so it should be opt-in]
 12. **Reference-encode comparison:** render an excerpt as MP3 128/320 and Opus next to the original. Evidence L/M; derived from guide advice. [FC: gap]
-13. **"Learn" panel and an example gallery.** Evidence M. [FC: gap]
+13. **"Learn" panel and an example gallery.** Evidence M. [FC: gap] **Update 25.12: partly done** (Help window; no example gallery).
 14. **Published validation corpus:** false-positive rates on CD rips, classical and vinyl. Evidence H as a trust driver. [FC: gap]
 15. **Watch-folder or inbox mode** for downloads and DJ intake. Evidence M. [FC: gap]
 16. **macOS design polish:** follow the system light/dark appearance (FC has a fixed dark theme), localisation (FC is English-only; the user is Polish), and a Quick Look–style spectrogram preview. Evidence L; no direct user evidence found. [FC: gap]

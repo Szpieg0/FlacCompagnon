@@ -224,7 +224,7 @@ Spek offers none of the navigation: its only controls are parameter-cycling keys
 
 **iZotope RX**
 - A waveform overview strip always shows the whole file. You drag the highlighted region to scroll, drag its edges to zoom, and double-click to zoom fully out. — [RX 9 manual: Spectrogram/Waveform display](https://s3.amazonaws.com/izotopedownloads/docs/rx9/en/spectrogram-waveform-display/index.html)
-- **FC: gap** (PNG only; viewer planned).
+- ~~**FC: gap** (PNG only; viewer planned).~~ **Done (in-app inspector, 0.12.0).**
 
 **Sonic Visualiser**
 - Can zoom "closer than one sample per pixel" (3.2). — [SV CHANGELOG](https://github.com/sonic-visualiser/sonic-visualiser/blob/default/CHANGELOG)
@@ -395,7 +395,7 @@ Spek offers none of the navigation: its only controls are parameter-cycling keys
 
 **FakeFLac**
 - Reports a single number, the "most used highest frequency", where genuine lossless should score higher. — [FakeFLac README](https://github.com/Haki-22/FakeFLac-Lossless-audio-checker)
-- **FC: partial.** The spectral cutoff exists as an informational number; an averaged spectrum plot is a **gap**.
+- ~~**FC: partial.** The spectral cutoff exists as an informational number; an averaged spectrum plot is a **gap**.~~ **Done** (average spectrum beside the plot).
 
 #### Waveform overlay
 
@@ -422,7 +422,7 @@ Spek offers none of the navigation: its only controls are parameter-cycling keys
 
 **Sonic Lineup**
 - Playback with fast-forward and rewind in aligned views (1.0 fixes). — [Sonic Lineup CHANGELOG](https://github.com/sonic-visualiser/sonic-lineup/blob/default/CHANGELOG)
-- **FC: gap.** FC has a player with EQ, but the spectrogram is a separate PNG.
+- ~~**FC: gap.** FC has a player with EQ, but the spectrogram is a separate PNG.~~ **Done (playback with a playhead in the inspector, 0.12.0).**
 
 #### Markers and annotations
 
@@ -436,7 +436,7 @@ Spek offers none of the navigation: its only controls are parameter-cycling keys
 
 **RX and openmeters**
 - Piano-roll overlays. — [RX 9 manual](https://s3.amazonaws.com/izotopedownloads/docs/rx9/en/spectrogram-waveform-display/index.html); [openmeters README](https://github.com/httpsworldview/openmeters)
-- **FC: gap.** FC's own findings (cutoff, clipping, clicks and dropouts, true-peak location) are not drawn on the image.
+- ~~**FC: gap.** FC's own findings (cutoff, clipping, clicks and dropouts, true-peak location) are not drawn on the image.~~ **Done (cutoff line and finding markers on the plot, 0.12.0).**
 
 #### A/B, side-by-side and difference views
 
@@ -460,7 +460,7 @@ Spek offers none of the navigation: its only controls are parameter-cycling keys
 
 **MusicScope**
 - Was used by darko.audio to compare "Three versions of Björk's Vulnicura". — [darko.audio MusicScope tag](https://darko.audio/tag/musicscope/) (search summary)
-- **FC: gap.** A/B comparison is explicitly absent from FC.
+- ~~**FC: gap.** A/B comparison is explicitly absent from FC.~~ **Partly done** (Compare window, PR #37; no spectrograms side by side).
 
 #### Export and batch generation
 
@@ -509,21 +509,21 @@ Spek offers none of the navigation: its only controls are parameter-cycling keys
 
 | Idea | Seen in | FC status | Notes |
 |---|---|---|---|
-| Overview strip + drag to zoom/pan + double-click to reset | RX, SV, openmeters | gap | Core of the viewer |
+| ~~Overview strip + drag to zoom/pan + double-click to reset~~ | ~~RX, SV, openmeters~~ | ~~gap~~ | ~~Core of the viewer~~ **Done (0.12.0).** |
 | View presets: "Full", "Upper band", "Hi-res above 20 kHz", "DSD 0–100 kHz" | flac-verifier ("Upper"); Spek #356 asks for DSD | gap | Cheap and high value for transcode and DSD checks |
-| Crosshair read-out (time, kHz, dBFS); peak labels in spectrum | flac-verifier, openmeters, RX, SV | gap | Essential for non-experts |
-| Draggable colour bar for dynamic range (shift, widen) | RX; Spek `l`/`u` keys; SoX `-z`/`-Z`/`-n` | partial (static colour bar) | Turn the existing colour bar into a control |
+| Crosshair read-out (time, kHz, dBFS); peak labels in spectrum | flac-verifier, openmeters, RX, SV | gap | Essential for non-experts **Update 25.12: partly done** (time and frequency read-out; no dBFS under the pointer). |
+| ~~Draggable colour bar for dynamic range (shift, widen)~~ | ~~RX; Spek `l`/`u` keys; SoX `-z`/`-Z`/`-n`~~ | ~~partial (static colour bar)~~ | ~~Turn the existing colour bar into a control~~ **Done (minimum/maximum dBFS in the inspector settings, 0.12.0; not draggable).** |
 | Perceptually uniform / colour-blind-safe maps (magma, viridis, cividis, Roseus) + printable light/grey | FFmpeg, Roseus/Audacity, flac-verifier, SoX `-l`/`-m` | check | Verify FC's four schemes |
 | Quantised "poster" colour mode | SoX `-q` | gap | Makes a lowpass "shelf" obvious |
-| Linear / log / mel / ERB scale toggle | Audacity, RX, SV, openmeters | gap | Default to linear for authenticity checks |
-| FFT size / window presets ("time detail" vs "frequency detail") | Spek, Audacity, RX, SoX | gap | Presets with plain-English trade-offs rather than raw numbers |
-| Channel selector L / R / Mid / Side; combined vs separate | Spek, FFmpeg, openmeters (scope) | gap | Side-channel spectrogram ties into FC's stereo metrics |
-| Averaged spectrum side panel with snapshots (overlay up to N files) | RX, Audition (8 holds), SV | gap | Most readable cutoff view; also an easy A/B entry point |
+| Linear / log / mel / ERB scale toggle | Audacity, RX, SV, openmeters | gap | Default to linear for authenticity checks **Update 25.12: partly done** (linear and log; no mel or ERB). |
+| ~~FFT size / window presets ("time detail" vs "frequency detail")~~ | ~~Spek, Audacity, RX, SoX~~ | ~~gap~~ | ~~Presets with plain-English trade-offs rather than raw numbers~~ **Done (FFT size and window choice, 0.12.0; no named presets).** |
+| Channel selector L / R / Mid / Side; combined vs separate | Spek, FFmpeg, openmeters (scope) | gap | Side-channel spectrogram ties into FC's stereo metrics **Update 25.12: partly done** (Mix, L and R; no Mid or Side). |
+| Averaged spectrum side panel with snapshots (overlay up to N files) | RX, Audition (8 holds), SV | gap | Most readable cutoff view; also an easy A/B entry point **Update 25.12: partly done** (average spectrum beside the plot; no snapshots). |
 | Waveform blend slider | RX, SV (opaque toggle) | gap | Shows FC's clip and click findings |
-| Playhead synced to FC's player | SV, SpectraView Studio, Spek iPad | gap | FC already has playback |
-| Overlays from FC findings (cutoff line, Nyquist line, clip/click/dropout ticks) | flac-verifier, SV Box layer | gap | Turns numbers into visible evidence |
-| A/B: stacked, translucent overlay, or difference spectrogram | Lineup, SV, FakeFLac, Audition | gap | Listed as absent in FC |
-| Export: SVG, spectrogram CSV, PDF report with framed spectrograms; hide paths | SV, flac-verifier | partial (PNG, CSV/JSON) | In-app report view is planned |
+| ~~Playhead synced to FC's player~~ | ~~SV, SpectraView Studio, Spek iPad~~ | ~~gap~~ | ~~FC already has playback~~ **Done (0.12.0).** |
+| ~~Overlays from FC findings (cutoff line, Nyquist line, clip/click/dropout ticks)~~ | ~~flac-verifier, SV Box layer~~ | ~~gap~~ | ~~Turns numbers into visible evidence~~ **Done (0.12.0, plus 16/20/22 kHz lines, PR #28; no Nyquist line).** |
+| A/B: stacked, translucent overlay, or difference spectrogram | Lineup, SV, FakeFLac, Audition | gap | Listed as absent in FC **Update 25.12: partly done** (Compare window with measurements and an audio match check, PR #37; no spectrogram comparison). |
+| Export: SVG, spectrogram CSV, PDF report with framed spectrograms; hide paths | SV, flac-verifier | partial (PNG, CSV/JSON) | In-app report view is planned **Update 25.12: partly done** (PDF report with spectrograms, PR #41; no SVG or spectrogram CSV). |
 | Responsive on-demand rendering during scans; fast preview for long files | flac-verifier, RX, SV | n/a | Design consideration for the viewer |
 
 ### Gaps
@@ -738,8 +738,8 @@ SoX
 ### Inferences
 
 **Concrete aids for FC's viewer** (status: all **gaps** except where noted):
-1. **Toggleable dashed reference lines** at about 16, 19, 20 kHz, plus Nyquist for the file's sample rate, and 22.05 / 24 kHz on hi-res files. Label them "typical MP3 128 / 192 / 320 lowpass", with a tooltip saying they are typical, not proof.
-2. **FC's measured cutoff drawn as a solid line**, labelled "informational", so the existing number becomes visible.
+1. **Toggleable dashed reference lines** at about 16, 19, 20 kHz, plus Nyquist for the file's sample rate, and 22.05 / 24 kHz on hi-res files. Label them "typical MP3 128 / 192 / 320 lowpass", with a tooltip saying they are typical, not proof. **Update 25.12: mostly done** (16, 20 and 22 kHz with a Lines switch, 21.12, PR #28; 19 kHz left out on purpose, no Nyquist line).
+2. ~~**FC's measured cutoff drawn as a solid line**, labelled "informational", so the existing number becomes visible.~~ **Done (0.12.0).**
 3. **A short "How to read this" side sheet:** a shelf constant over time is suspicious; check Nyquist; a cutoff near 20 kHz can be mastering. Pair it with small reference thumbnails (genuine CD, MP3 320, MP3 128, upsampled hi-res).
 4. **Wording that separates evidence from verdict.** FC's transcode detection uses the Derrien quantisation-lattice test, *not* the cutoff, so the viewer should say "cutoff is a hint; the Transcoding column is the detector" and note FC's limits: no bitrate estimate, no Vorbis/Opus/WMA, only 32/44.1/48 kHz. This mirrors flac-verifier's "honest limitations".
 5. **View presets:** "Transcode check" (linear scale, 12 kHz up to Nyquist, quantised colour), "Hi-res check" (above 20 kHz), "DSD noise-shaping" (to 100 kHz), and "Music detail" (log or mel).

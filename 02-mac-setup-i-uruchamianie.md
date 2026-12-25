@@ -1,6 +1,6 @@
 # Mac: przygotowanie, uruchamianie i własny build
 
-Polecenia pochodzą z README projektu (sekcja „Getting started”). Nie były jeszcze uruchamiane na Twoim Macu, więc ścieżki wyników builda sprawdź przy pierwszym razie.
+Polecenia pochodzą z README projektu (sekcja „Getting started”). ~~Nie były jeszcze uruchamiane na Twoim Macu, więc ścieżki wyników builda sprawdź przy pierwszym razie.~~ **Sprawdzone:** build działał na Macu w testach od 19.12.
 
 ## 1. Jednorazowe przygotowanie
 
@@ -24,7 +24,7 @@ source ~/.cargo/env
 ```bash
 git clone https://github.com/Szpieg0/FlacCompagnon.git
 cd FlacCompagnon
-git checkout Improvements
+git checkout main   # dawniej Improvements; tej gałęzi już nie używamy
 git remote add upstream https://github.com/craft-and-code/FlacCompagnon.git
 npm ci
 ```

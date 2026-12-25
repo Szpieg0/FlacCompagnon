@@ -157,7 +157,7 @@ The best fits for FlacCompagnon are the features that reuse its measurements or 
 - A MetaBrainz community answer: "MB doesn't know what it added. So there is no simple 'undo'" — [MetaBrainz community](https://community.metabrainz.org/t/clean-file-settings/525791)
 
 #### Other batch and verification tools
-- foobar2000 ships a bit-compare tool; 2.26.3 fixed a "bitcompare crash" — [Softpedia changelog](https://mac.softpedia.com/progChangelog/foobar2000-Changelog-143623.html) [FC: gap, no A/B comparison of two files]
+- foobar2000 ships a bit-compare tool; 2.26.3 fixed a "bitcompare crash" — [Softpedia changelog](https://mac.softpedia.com/progChangelog/foobar2000-Changelog-143623.html) ~~[FC: gap, no A/B comparison of two files]~~ **Done (Compare window with an audio match check, 22.12, PR #37).**
 - beets `badfiles` checks audio file integrity — [beets plugin index](https://docs.beets.io/en/stable/plugins/index.html) [FC: partial, FLAC MD5 verification only]
 - Mp3tag 3.36 fixed a crash when writing tags to malformed or truncated FLAC. Robust tag writing on damaged files matters — [Mp3tag release notes](https://www.docs.mp3tag.de/getting-started/release-notes)
 
@@ -167,10 +167,10 @@ The best fits for FlacCompagnon are the features that reuse its measurements or 
 | Idea for FlacCompagnon | FC status | Fit | Why, and which pattern it follows |
 |---|---|---|---|
 | Results cache / library database with an "analysed / needs analysis / stale" state per file | gap (already idea #7 in `05-pomysly.md`) | **Core fit** | Avoids re-analysis. Follows JRiver's "Needs audio analysis" smartlist and beets' portable relative-path DB |
-| Smart filters and saved views on quality: "suspected transcode", "fake 24-bit", "upsampled", "MD5 mismatch", "DR ≤ 7", "clipping > N", "true peak > 0 dBTP" | partial (text search filter only) | **Core fit** | Roon users ask for DR filters and work around the lack with column sorting and DR tags. FlacCompagnon has far richer metrics to filter on |
+| Smart filters and saved views on quality: "suspected transcode", "fake 24-bit", "upsampled", "MD5 mismatch", "DR ≤ 7", "clipping > N", "true peak > 0 dBTP" | partial (text search filter only) | **Core fit** | Roon users ask for DR filters and work around the lack with column sorting and DR tags. FlacCompagnon has far richer metrics to filter on **Update 22.12: partly done** (result filters, `d590a3d`; no saved views or numeric limits). |
 | ReplayGain 2.0 / R128 tag writing (track and album gain and peak) | gap | **Strong fit, probably low cost** | FlacCompagnon already measures integrated LUFS and true peak. Track gain would follow from the −18 LUFS reference. Album gain needs album-level loudness, which the album-normalised preview suggests exists (check in code) |
 | Duplicate finder that ranks copies by quality and keeps the best (authentic over transcoded, bit depth and rate, DR, MD5 OK), and moves the rest to quarantine instead of deleting | gap | **Fit, with a unique angle** | SongKong keeps the "higher quality" copy and offers quarantine. No source showed any tool ranking duplicates by authenticity |
-| "Versions" view comparing copies or masterings of the same album side by side (DR, LRA, verdicts, format) | gap | **Fit** | Roon shows DR in its Versions tab (see Q4) |
+| "Versions" view comparing copies or masterings of the same album side by side (DR, LRA, verdicts, format) | gap | **Fit** | Roon shows DR in its Versions tab (see Q4) **Update 22.12: partly done** (two files, PR #37; no albums). |
 | Album completeness: missing tracks via the MusicBrainz tracklist (online), and **offline via the EAC log's track list and CRCs** | gap | **Fit, cheap offline variant** | beets `missing`; Lidarr "Missing". FlacCompagnon already parses EAC logs and compares CRCs, so reporting "track N missing / extra file" is a small step |
 | Cover art: fetch from Cover Art Archive, iTunes or Discogs, plus quality rules (minimum px, ~1:1 ratio, oversized embedded art, inconsistent art within an album), plus batch resize and crop | partial | **Fit** (artwork quality is part of a quality-first tool) | beets `minwidth`/`enforce_ratio`/`maxwidth`; Mp3tag 3.33 crop/square/resize; Meta batch scale, crop and compress |
 | Preview and diff before writing, plus automatic snapshot and undo of tag writes | partial (only touched fields are written; "multiple values" handling exists) | **Strong fit** (protects the user's files) | Picard's original/new columns with colour coding; puddletag Preview Mode; beets confirm prompt; Jaikoz Revert to Saved; Yate archive. Mp3tag's weak undo makes users rely on backups |
@@ -181,7 +181,7 @@ The best fits for FlacCompagnon are the features that reuse its measurements or 
 | Full scripting or plugins (Mp3tag actions, Yate actions, Picard plugins) | gap | **Scope creep** (high maintenance) | Picard 3's v2 → v3 plugin break shows the long-term cost |
 | Edit tags as CSV in a spreadsheet, then apply them back to the files | partial (CSV export only) | **Medium, low cost** | Yate's CSV/TSV round trip; Meta CSV import/export |
 | CUE: detect image+CUE rips and analyse each track by CUE index; optionally split them during conversion | gap | **Medium** (per-track analysis fits; splitting is a conversion feature) | The Lidarr wiki treats CUE+FLAC rips as a distinct quality case |
-| A/B or bit-compare of two files ("is the audio bit-identical?") | gap | **Fit** | foobar2000's bitcompare |
+| ~~A/B or bit-compare of two files ("is the audio bit-identical?")~~ | ~~gap~~ | ~~**Fit**~~ | ~~foobar2000's bitcompare~~ **Done (22.12, PR #37).** |
 | Integrity checks for lossy files (MP3/AAC frame errors) | partial (FLAC MD5 only) | **Fit** | beets `badfiles` |
 | Watch folders / file monitor | gap | **Creep** unless the library database exists first | MediaMonkey Gold file monitor |
 | Apple Music / iTunes / Doppler library sync | gap | **Creep** (but valued by Mac users) | Meta, Yate |
