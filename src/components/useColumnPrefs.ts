@@ -52,6 +52,7 @@ export function reconcile(stored: StoredPrefs): State {
       const anchor = col.initialAfter ? order.indexOf(col.initialAfter) : -1;
       order.splice(anchor < 0 ? order.length : anchor + 1, 0, col.key);
       if (!col.defaultVisible) hidden.add(col.key);
+      if (col.reveals) hidden.delete(col.reveals);
     }
   }
   return { order, hidden };
