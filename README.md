@@ -23,7 +23,7 @@ Prywatne notatki z rozmów o forku `Szpieg0/FlacCompagnon`. Nie są częścią a
 - **Zasady kodu** są w `AGENTS.md`: kod, komentarze i commity po angielsku, rozmowa z autorem po francusku, test do każdej poprawki.
 - ~~**Stan na 16.12.2026:** `main` w forku = `main` u autora (`c652287`), ostatni tag `v0.11.0`.~~ Nieaktualne.
 - ~~**Stan na 20.12.2026:** `main` autora to `406ce6f` (po 0.12.1). Zmergowane: seria 1 (Verdict, ekran analizy, Fast, Help, tagi i in.) oraz PR-y #18 i #19. Czekają #21–#23 (Est. source, Tools, Settings). Szczegóły w [08-plan-seria-2.md](08-plan-seria-2.md).~~ **Nieaktualne**, zob. niżej.
-- **Stan na 25.12.2026:** `main` forka to `471b70c`. U autora są już #9, #12, #14–#16, #18, #19, #22–#34, #37, #38, #41 i #42 (część przejął własnymi commitami). Czekają: **#43** (pady oznaczane jako fałszywki) i **#44** (Bitrate i Est. bitrate obok siebie; zastępuje #21).
+- **Stan na 25.12.2026:** `main` forka to `3a1972d`. U autora są już #9, #12, #14–#16, #18, #19, #22–#34, #37, #38, #41 i #42 (część przejął własnymi commitami). Czekają: **#43** (pady oznaczane jako fałszywki) i **#44** (Bitrate i Est. bitrate obok siebie; zastępuje #21). Do otwarcia: poprawka opisu przy WavPack i APE (`up/wavpack-not-available`).
 
 ## Co naprawdę zostało (przegląd 25.12.2026)
 
@@ -36,7 +36,7 @@ Wszystkie pliki sprawdzone z kodem `main` forka. Zrobione rzeczy są skreślone 
 - Fałszywy bitrate w plikach stratnych, gdy odcięcie nic nie mówi (np. MP3 256 → 320): potrzebna metoda badawcza.
 - Filtry: zapisane widoki i progi liczbowe, np. „DR ≤ 7”.
 - Menu View i Window oraz skróty ⌘O, ⌘F, ⌘E.
-- Błąd: WavPack pokazuje „Authenticity analysis was not requested” zamiast „Not tested”.
+- ~~Błąd: WavPack pokazuje „Authenticity analysis was not requested” zamiast „Not tested”.~~ **Naprawione 25.12 (`4279c12`, gałąź `up/wavpack-not-available`, PR do otwarcia u autora):** podawany jest prawdziwy powód.
 - Kalibracja wykrywania transkodów na prawdziwej muzyce.
 
 **Jeszcze nieruszone, najbliżej realizacji**
