@@ -1540,6 +1540,29 @@ test("the empty screen and toolbar share one folder dialog until it is dismissed
   }
 });
 
+test("the start screen buttons analyze chosen files or folders and still accept drops", async () => {
+  for (const [label, chosen] of [
+    ["Choose files…", ["/music/One.flac", "/music/Two.flac"]],
+    ["Choose folders…", ["/music/First", "/music/Second"]],
+  ]) {
+    const dispose = await appFixture();
+    openResult = chosen;
+    try {
+      assert.equal(button(label).closest("[data-drop-zone]").dataset.dropZone, "list");
+      click(button(label));
+      await tick();
+      assert.equal(folderDialogs, 1);
+      assert.deepEqual(
+        calls.find(([command]) => command === "analyze_paths")?.[1].targets,
+        chosen,
+      );
+    } finally {
+      dispose();
+      await tick();
+    }
+  }
+});
+
 test("the analysis screen shows stages, workers, an estimate and findings as files finish", async () => {
   const dispose = await appFixture({ fileCount: 3 });
   let finishAnalysis;
@@ -3016,7 +3039,7 @@ for (const single of [true, false]) {
       assert.equal(root.querySelector("tr[data-path]"), null);
       assert.equal(root.querySelector(".tag-panel"), null);
       assert.equal(root.querySelector(".cover-modal"), null);
-      assert.ok(root.querySelector('.dropzone[data-drop-zone="list"]'));
+      assert.ok(root.querySelector('[data-drop-zone="list"] .dropzone'));
       assert.equal(button("Write the current listing back over the report it was loaded from"), undefined);
       assert.equal(filter.value, "");
       await drop(["/fixture"]);

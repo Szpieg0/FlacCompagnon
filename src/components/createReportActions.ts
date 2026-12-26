@@ -1,12 +1,21 @@
 import { onCleanup } from "solid-js";
 import { open } from "@tauri-apps/plugin-dialog";
 import * as api from "../api";
+import { AUDIO_FILE_FILTER } from "../format";
 import { LatestRequest } from "./latestRequest";
 import type { useAnalysis } from "./useAnalysis";
 import type { useMissingFiles } from "./useMissingFiles";
 import type { useSelection } from "./useSelection";
 import type { useTagCache } from "./useTagCache";
 import type { useToast } from "./useToast";
+const REPORT_FILE_FILTER = { name: "Analysis report", extensions: ["json"] };
+/// What each native picker offers. A native dialog selects either folders or
+/// files, never both, which is why the start screen has a button for each.
+const PICKERS = {
+  folder: { directory: true, multiple: true },
+  file: { directory: false, multiple: true, filters: [AUDIO_FILE_FILTER] },
+  report: { directory: false, multiple: false, filters: [REPORT_FILE_FILTER] },
+};
 interface Options {
   analysis: ReturnType<typeof useAnalysis>;
   busy: () => boolean;
@@ -99,31 +108,27 @@ export function createReportActions({
       if (!busy()) void analysis.loadReport(path);
     });
 
-  const pick = async (kind: "folder" | "report") => {
+  const pick = async (kind: keyof typeof PICKERS) => {
     if (busy() || picking) return;
     const report = analysis.report;
-    const directory = kind === "folder";
     picking = true;
-    const result = await reportPicker.run(() =>
-      open({
-        directory,
-        multiple: false,
-        filters: directory ? undefined : [{ name: "Analysis report", extensions: ["json"] }],
-      }),
-    );
+    const result = await reportPicker.run(() => open(PICKERS[kind]));
     picking = false;
     if (!result.isCurrent() || busy() || analysis.report !== report) return;
     if (result.status === "error") {
       toastState.showToast(`Unable to open the ${kind} picker. ${String(result.error)}`, "error");
-    } else if (result.status === "success" && typeof result.value === "string") {
-      if (directory) await analysis.analyze([result.value]);
-      else loadReport(result.value);
+    } else if (result.status === "success" && result.value) {
+      const paths = [result.value].flat();
+      if (paths.length === 0) return;
+      if (kind === "report") loadReport(paths[0]);
+      else await analysis.analyze(paths);
     }
   };
   return {
     relocateMissing,
     loadReport,
-    pickFolder: () => pick("folder"),
+    pickFolders: () => pick("folder"),
+    pickFiles: () => pick("file"),
     pickReport: () => pick("report"),
   };
 }

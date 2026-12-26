@@ -11,7 +11,6 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import type { createAppState } from "./createAppState";
 import { ConvertSidebar, TagSidebar } from "./AppSidebars";
 import { DeferredPanel } from "./DeferredPanel";
-import { Dropzone } from "./Dropzone";
 import { OneFileSpectrogram } from "../oneFile/OneFileSpectrogram";
 import { Footer } from "./Footer";
 import { AnalysisProgress } from "./AnalysisProgress";
@@ -19,6 +18,7 @@ import { DropGuard } from "./Progress";
 import { ResultsSummary } from "./ResultsSummary";
 import { ResultsTable } from "./ResultsTable";
 import { SpectrogramReport } from "./SpectrogramReport";
+import { StartScreen } from "./StartScreen";
 import { useTrackInspection } from "./useTrackInspection";
 import { TrackPreview } from "../inspection/TrackPreview";
 import { TopBar } from "./TopBar";
@@ -49,7 +49,7 @@ export function AppView(props: { app: ReturnType<typeof createAppState> }) {
         renumberBusy={props.app.renumberTracks.busy}
         renumberCount={props.app.visibleSelectedPaths().length}
         onRenumberTracks={props.app.renumberTracks.open}
-        onPick={() => void props.app.pickFolder()}
+        onPick={() => void props.app.pickFolders()}
         onSave={() => void props.app.exports.saveReport()}
         onExportPlaylist={() => props.app.setPlaylistModalOpen(true)}
         onReset={props.app.menuActions().reset}
@@ -75,18 +75,13 @@ export function AppView(props: { app: ReturnType<typeof createAppState> }) {
             </p>
           )}
           {!props.app.hasResults() && !props.app.analysis.busy && (
-            <div class="start-dropzones">
-              <Dropzone
-                kind="list"
-                dragOver={props.app.drop.overList}
-                onPick={() => void props.app.pickFolder()}
-              />
-              <Dropzone
-                kind="preview"
-                dragOver={props.app.drop.overPreview}
-                onPick={props.app.menuActions().openFileSpectrogram}
-              />
-            </div>
+            <StartScreen
+              overList={props.app.drop.overList}
+              overPreview={props.app.drop.overPreview}
+              onPickFolders={() => void props.app.pickFolders()}
+              onPickFiles={() => void props.app.pickFiles()}
+              onPreview={props.app.menuActions().openFileSpectrogram}
+            />
           )}
 
           {props.app.hasResults() &&
