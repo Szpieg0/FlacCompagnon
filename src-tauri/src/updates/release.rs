@@ -52,7 +52,7 @@ pub fn parse_release(
     let tag = json["tag_name"]
         .as_str()
         .ok_or("GitHub's answer has no release version.")?;
-    let latest = tag.trim_start_matches('v').to_string();
+    let latest = tag_version(tag).to_string();
     let newer = is_newer(&latest, current)?;
     let text = |key: &str| json[key].as_str().unwrap_or("").to_string();
     let asset = suffix.and_then(|suffix| {
@@ -83,6 +83,14 @@ pub fn parse_release(
         page: text("html_url"),
         asset,
     })
+}
+
+/// The version inside a release tag. The fork tags `fork-v1.0.0`, so its tags
+/// never clash with upstream's `v1.0.0` in a clone that fetches both.
+fn tag_version(tag: &str) -> &str {
+    tag.strip_prefix("fork-")
+        .unwrap_or(tag)
+        .trim_start_matches('v')
 }
 
 /// Semantic-version comparison: `0.12.10` is newer than `0.12.9`, and a

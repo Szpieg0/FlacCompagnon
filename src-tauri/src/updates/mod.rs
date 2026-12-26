@@ -19,9 +19,10 @@ use tempfile::NamedTempFile;
 use crate::lookup::http::{parse_json_response, user_agent};
 pub use release::{ReleaseAsset, UpdateInfo};
 
-/// Where this app's releases are published. The fork ships upstream's builds,
-/// so both check the same place.
-const RELEASES: &str = "https://api.github.com/repos/craft-and-code/FlacCompagnon/releases/latest";
+/// Where this fork's releases are published. Upstream's are left out on
+/// purpose: installing one would silently drop the fork's own changes.
+const RELEASES: &str = "https://api.github.com/repos/Szpieg0/FlacCompagnon/releases/latest";
+const RELEASE_PAGES: &str = "https://github.com/Szpieg0/FlacCompagnon/releases/";
 /// An installer is ~10–90 MB; anything far past that is not one of ours.
 const MAX_INSTALLER_BYTES: u64 = 512 * 1024 * 1024;
 
@@ -196,7 +197,7 @@ pub fn open_installer(path: &Path, folder: &Path) -> Result<(), String> {
 /// Open this project's release page in the browser. Only GitHub pages of
 /// this repository are opened, whatever the frontend passes.
 pub fn open_release_page(page: &str) -> Result<(), String> {
-    if !page.starts_with("https://github.com/craft-and-code/FlacCompagnon/releases") {
+    if !page.starts_with(RELEASE_PAGES) {
         return Err("Not a FlacCompagnon release page.".into());
     }
     #[cfg(target_os = "macos")]

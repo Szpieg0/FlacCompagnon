@@ -56,6 +56,15 @@ fn the_same_version_is_not_an_update() {
 }
 
 #[test]
+fn fork_release_tags_are_read_as_versions() {
+    let info = parse_release(&release("fork-v1.0.1"), "1.0.0", None).unwrap();
+    assert_eq!(info.latest, "1.0.1");
+    assert!(info.newer);
+    let same = parse_release(&release("fork-v1.0.0"), "1.0.0", None).unwrap();
+    assert!(!same.newer);
+}
+
+#[test]
 fn an_installer_without_a_checksum_has_none_to_trust() {
     let suffix = installer_suffix("windows", "x86_64", false);
     let asset = parse_release(&release("v0.13.0"), "0.12.1", suffix)
