@@ -33,21 +33,29 @@ fn sample_file() -> FileAnalysis {
             upscaling: false,
             upsampling: false,
             transcoding: false,
+            transcode_signatures: None,
             lossy: false,
             detail: "Clean.".into(),
             summary: "Clean".into(),
         },
+        signal_revision: Some(crate::provenance::SIGNAL_REVISION),
         cutoff_hz: Some(21000.0),
         cutoff_ratio: Some(0.95),
+        spectral_rolloff_85_hz: Some(2_500.0),
         real_bit_depth: Some(16),
         bit_depth_evidence: None,
         bit_depth_revision: None,
-        transcode_revision: None,
         lattice_score: None,
         fake_stereo: Some(false),
         phase_correlation: Some(0.8),
         phase_inverted: Some(false),
         stereo_balance: None,
+        samples_per_channel: Some(34_259_071),
+        stereo_side_mid: Some(crate::analysis::stereo::StereoSideMid::SideOnly),
+        stereo_mid_side_energy: Some(crate::analysis::stereo::StereoMidSideEnergy {
+            mid: 0.0,
+            side: 1e-20,
+        }),
         high_frequency_stereo: None,
         dc_offset: None,
         local_phase: None,
@@ -61,6 +69,20 @@ fn sample_file() -> FileAnalysis {
             true_peak_dbtp: -0.7,
             clipped: false,
         },
+        rms_dbfs: Some(-16.25),
+        pcm_range: Some(crate::types::PcmRange {
+            min: -0.5,
+            max: 0.75,
+        }),
+        crest_factor_db: Some(15.35),
+        noise_floor: Some(crate::analysis::noise_floor::NoiseFloor {
+            window_secs: 0.5,
+            complete_windows: 100,
+            eligible_windows: 96,
+            quiet_percentile_dbfs: Some(-63.25),
+            median_dbfs: Some(-18.0),
+            estimate_dbfs: Some(-63.25),
+        }),
         dr_db: Some(12.3),
         integrated_lufs: Some(-23.0),
         loudness_peaks: None,
@@ -520,24 +542,33 @@ fn the_json_carries_every_analysis_field() {
         "channels",
         "declared_bits",
         "duration_secs",
+        "samples_per_channel",
         "size_bytes",
         "bitrate_kbps",
         "modified_unix",
         "detections",
         "cutoff_hz",
         "cutoff_ratio",
+        "spectral_rolloff_85_hz",
         "real_bit_depth",
         "lattice_score",
         "fake_stereo",
         "phase_correlation",
         "phase_inverted",
         "stereo_balance",
+        "stereo_side_mid",
+        "stereo_mid_side_energy",
         "high_frequency_stereo",
         "dc_offset",
         "local_phase",
         "badge",
         "clipping",
         "dr_db",
+        "rms_dbfs",
+        "pcm_range",
+        "noise_floor",
+        "crest_factor_db",
+        "signal_revision",
         "integrated_lufs",
         "loudness_peaks",
         "loudness_range_lu",
@@ -629,11 +660,8 @@ fn the_json_keeps_the_given_file_order() {
     assert!(first < second, "the report reordered the files");
 }
 
-/// The two fingerprint columns are appended near the end, before the estimated
-/// bitrate that was added after them, and both hold the file's own hash — not FLAC's `md5` column, which sits earlier and
-/// means something else entirely.
 #[test]
-fn the_file_fingerprints_and_estimated_bitrate_close_the_row() {
+fn the_file_fingerprints_stay_between_rolloff_and_album_loudness() {
     let report = FolderReport {
         root: "/music".into(),
         files: vec![sample_file()],
@@ -642,20 +670,21 @@ fn the_file_fingerprints_and_estimated_bitrate_close_the_row() {
     let csv = build_csv(&report);
     let lines: Vec<&str> = csv.lines().collect();
     let cols: Vec<&str> = lines[0].trim_end().split(',').collect();
-    assert_eq!(
-        &cols[cols.len() - 4..],
-        &[
-            "file_md5",
-            "file_crc32",
-            "est_bitrate_kbps",
-            "est_bitrate_basis"
-        ]
-    );
     let row: Vec<&str> = lines[1].trim_end().split(',').collect();
-    assert_eq!(&row[cols.len() - 3..], &["0a1b2c3d", "1412", "untested"]);
+    let rolloff = cols
+        .iter()
+        .position(|&col| col == "spectral_rolloff_85_hz")
+        .unwrap();
+    assert_eq!(
+        &cols[rolloff + 1..rolloff + 4],
+        &["file_md5", "file_crc32", "album_integrated_lufs"]
+    );
+    assert_eq!(row[rolloff + 1], "0123456789abcdef0123456789abcdef");
+    assert_eq!(row[rolloff + 2], "0a1b2c3d");
+    assert_eq!(row[rolloff + 3], "");
     // The FLAC signature column is still its own thing, further left.
     let md5_at = cols.iter().position(|c| *c == "md5").expect("md5 column");
-    assert!(md5_at < cols.len() - 4);
+    assert!(md5_at < rolloff);
     assert_eq!(row[md5_at], "ok");
 }
 
@@ -691,9 +720,6 @@ fn the_three_detection_columns_share_one_spelling() {
     assert_eq!(at("transcoding"), "true");
 }
 
-/// Locks in the maintainer's explicit request to move `codec` and
-/// `bitrate_kbps` out of their original "appended at the end" spot —
-/// see `build_csv`'s doc comment for why that's a deliberate exception.
 #[test]
 fn csv_places_codec_after_format_and_bitrate_before_sample_rate() {
     let report = FolderReport {
@@ -765,6 +791,38 @@ fn legacy_silence_is_upgraded_only_with_explicit_evidence() {
     assert_eq!(loaded.files[1].detections.summary, "Digital silence");
     assert!(!loaded.files[1].detections.upscaling);
     assert_eq!(loaded.files[1].real_bit_depth, None);
+    assert_eq!(loaded.files[1].cutoff_hz, None);
+    assert_eq!(loaded.files[1].cutoff_ratio, None);
+}
+
+#[test]
+fn reopening_header_only_dsd_and_silent_spectrum_reports_preserves_unknown_results() {
+    let mut dsd = sample_file();
+    dsd.format = "DSD64".into();
+    dsd.badge = Some("DSD64 (unverified)".into());
+    let mut silence = sample_file();
+    silence.path = "/music/silence.flac".into();
+    silence.analyses_run = Some(vec!["spectrum".into()]);
+    silence.detections = Detections::not_analyzed();
+    silence.signal_revision = Some(10);
+    silence.cutoff_hz = Some(0.0);
+    silence.cutoff_ratio = Some(0.0);
+    silence.spectral_rolloff_85_hz = None;
+    let mut measured_dc = silence.clone();
+    measured_dc.path = "/music/dc.flac".into();
+    measured_dc.spectral_rolloff_85_hz = Some(0.0);
+    let report = FolderReport {
+        root: "/music".into(),
+        files: vec![dsd, silence, measured_dc],
+        has_flac: true,
+    };
+    let loaded = parse_json(&build_json(&report).unwrap()).unwrap();
+    assert_eq!(loaded.files[0].detections.summary, "Not analyzed");
+    assert!(loaded.files[0].is_dsd_header_only());
+    assert_eq!(loaded.files[1].cutoff_hz, None);
+    assert_eq!(loaded.files[1].cutoff_ratio, None);
+    assert_eq!(loaded.files[2].cutoff_hz, Some(0.0));
+    assert_eq!(loaded.files[2].spectral_rolloff_85_hz, Some(0.0));
 }
 
 #[test]
@@ -863,4 +921,321 @@ fn reloading_a_legacy_lossy_row_retires_its_old_transcoding_verdict() {
     assert!(!file.detections.transcoding);
     assert_eq!(file.lattice_score, None);
     assert_eq!(file.detections.summary, "Not analyzed");
+}
+
+#[test]
+fn whole_track_levels_round_trip_and_old_reports_keep_empty_cells() {
+    let report = FolderReport {
+        root: "/music".into(),
+        files: vec![sample_file()],
+        has_flac: true,
+    };
+    let json = build_json(&report).unwrap();
+    let mut previous: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let file = previous["report"]["files"][0].as_object_mut().unwrap();
+    for key in [
+        "signal_revision",
+        "rms_dbfs",
+        "crest_factor_db",
+        "spectral_rolloff_85_hz",
+        "samples_per_channel",
+        "pcm_range",
+        "stereo_side_mid",
+        "stereo_mid_side_energy",
+        "noise_floor",
+    ] {
+        file.remove(key);
+    }
+    for (doc, expected) in [(json, Some((-16.25, 15.35))), (previous.to_string(), None)] {
+        let parsed = parse_json(&doc).unwrap();
+        let file = &parsed.files[0];
+        assert_eq!(file.rms_dbfs.zip(file.crest_factor_db), expected);
+        assert_eq!(file.spectral_rolloff_85_hz, expected.map(|_| 2_500.0));
+        assert_eq!(file.samples_per_channel, expected.map(|_| 34_259_071));
+        assert_eq!(file.noise_floor, expected.and(report.files[0].noise_floor));
+        assert_eq!(
+            file.stereo_mid_side_energy,
+            expected.and(report.files[0].stereo_mid_side_energy)
+        );
+        assert_eq!(
+            file.pcm_range,
+            expected.map(|_| crate::types::PcmRange {
+                min: -0.5,
+                max: 0.75
+            })
+        );
+        assert_eq!(
+            file.stereo_side_mid,
+            expected.map(|_| crate::analysis::stereo::StereoSideMid::SideOnly)
+        );
+        let csv = build_csv(&parsed);
+        let mut lines = csv.lines();
+        let header: Vec<_> = lines.next().unwrap().split(',').collect();
+        let row: Vec<_> = lines.next().unwrap().split(',').collect();
+        for (name, value) in [
+            ("rms_dbfs", "-16.25"),
+            ("crest_factor_db", "15.35"),
+            ("spectral_rolloff_85_hz", "2500.00"),
+            ("samples_per_channel", "34259071"),
+            ("pcm_min", "-0.5"),
+            ("pcm_max", "0.75"),
+            ("raw_pcm_peak", "0.75"),
+            ("stereo_side_mid_state", "side_only"),
+            ("stereo_mid_energy", "0"),
+            ("stereo_side_energy", "0.00000000000000000001"),
+            ("noise_floor_dbfs", "-63.25"),
+        ] {
+            let at = header.iter().position(|&s| s == name).unwrap();
+            assert_eq!(row[at], if expected.is_some() { value } else { "" });
+        }
+    }
+}
+
+#[test]
+fn csv_keeps_a_fixed_measurement_suffix_and_distinguishes_zero_from_missing() {
+    use crate::analysis::stereo::StereoSideMid;
+    use crate::types::PcmRange;
+    let mut measured = sample_file();
+    measured.pcm_range = Some(PcmRange {
+        min: -1.25,
+        max: 0.75,
+    });
+    measured.stereo_side_mid = Some(StereoSideMid::Measured {
+        side_to_mid_db: 0.0,
+    });
+
+    let mut identical = measured.clone();
+    identical.stereo_side_mid = Some(StereoSideMid::MidOnly);
+    identical.noise_floor.as_mut().unwrap().estimate_dbfs = None;
+    let mut silent = measured.clone();
+    silent.pcm_range = Some(PcmRange { min: 0.0, max: 0.0 });
+    silent.stereo_side_mid = None;
+    silent.stereo_mid_side_energy.as_mut().unwrap().side = 0.0;
+    let mut mono = measured.clone();
+    mono.channels = 1;
+    let mut skipped = measured.clone();
+    skipped.analyses_run = Some(vec!["dynamics".into()]);
+    let mut invalid = measured.clone();
+    invalid.pcm_range = Some(PcmRange {
+        min: f32::NAN,
+        max: 0.5,
+    });
+    invalid.stereo_side_mid = Some(StereoSideMid::Measured {
+        side_to_mid_db: f32::INFINITY,
+    });
+    invalid.stereo_mid_side_energy.as_mut().unwrap().side = f64::INFINITY;
+    invalid.noise_floor.as_mut().unwrap().estimate_dbfs = Some(f32::NAN);
+    let mut failed = measured.clone();
+    failed.error = Some("Decode failed".into());
+
+    let report = FolderReport {
+        root: "/music".into(),
+        files: vec![measured, identical, silent, mono, skipped, invalid, failed],
+        has_flac: true,
+    };
+    let csv = build_csv(&report);
+    let mut lines = csv.lines();
+    let header = lines.next().unwrap();
+    let columns: Vec<_> = header.split(',').collect();
+    let suffix = [
+        "samples_per_channel",
+        "pcm_min",
+        "pcm_max",
+        "raw_pcm_peak",
+        "stereo_side_to_mid_db",
+        "stereo_side_mid_state",
+        "stereo_mid_energy",
+        "stereo_side_energy",
+        "noise_floor_dbfs",
+        "est_bitrate_kbps",
+        "est_bitrate_basis",
+        "transcode_signatures",
+        "aac_confidence",
+    ];
+    let start = columns.len() - suffix.len();
+    assert_eq!(&columns[start..], suffix);
+    let rows: Vec<_> = lines
+        .map(|line| line.split(',').collect::<Vec<_>>())
+        .collect();
+    assert!(rows.iter().all(|row| row.len() == columns.len()));
+    assert_eq!(
+        &rows[0][start + 1..start + 6],
+        &["-1.25", "0.75", "1.25", "0.00", "measured"]
+    );
+    assert_eq!(&rows[1][start + 4..start + 6], &["", "mid_only"]);
+    assert_eq!(rows[1][start + 8], "");
+    assert_eq!(
+        &rows[2][start + 1..start + 8],
+        &["0", "0", "0", "", "", "0", "0"]
+    );
+    assert_eq!(&rows[3][start + 4..start + 8], &[""; 4]);
+    assert_eq!(&rows[0][start + 9..], &["1412", "untested", "", ""]);
+    assert_eq!(&rows[4][start + 1..], &[""; 12]);
+    assert_eq!(&rows[5][start + 1..start + 6], &[""; 5]);
+    assert_eq!(&rows[5][start + 7..start + 9], &[""; 2]);
+    assert_eq!(&rows[6][start..], &[""; 13]);
+    assert_eq!(
+        build_csv(&FolderReport {
+            files: vec![],
+            ..report
+        })
+        .lines()
+        .next()
+        .unwrap(),
+        header
+    );
+}
+
+#[test]
+fn uncertain_aac_keeps_both_signatures_in_reports_and_respects_analysis_selection() {
+    use crate::transcode::{AacConfidence, Signatures};
+    let mut file = sample_file();
+    file.detections = Detections::from_findings(false, false, true, "Two signatures".into());
+    let both = Signatures {
+        mp3: true,
+        aac: Some(AacConfidence::Uncertain),
+    };
+    file.detections.transcode_signatures = Some(both);
+    let mut report = crate::folder_report(std::path::Path::new("/music"), vec![file]);
+    let json = build_json(&report).unwrap();
+    let from_disk = parse_json(&json).unwrap();
+    assert_eq!(
+        from_disk.files[0].detections.transcode_signatures,
+        Some(both)
+    );
+    let csv = build_csv(&from_disk);
+    assert!(csv
+        .lines()
+        .next()
+        .unwrap()
+        .ends_with(",transcode_signatures,aac_confidence"));
+    assert!(csv
+        .lines()
+        .nth(1)
+        .unwrap()
+        .ends_with(",MP3 + AAC,uncertain"));
+    report.files[0].restrict_to(crate::AnalysisSelection::from_names(["stereo"]).unwrap());
+    assert_eq!(report.files[0].detections.transcode_signatures, None);
+    assert!(build_csv(&report).lines().nth(1).unwrap().ends_with(",,"));
+    let legacy = parse_json(&build_json(&report).unwrap()).unwrap();
+    assert!(legacy.files[0].detections.transcode_signatures.is_none());
+}
+
+#[test]
+fn csv_distinguishes_unchecked_or_failed_measurements_from_real_zeroes() {
+    use crate::AnalysisSelection;
+    let mut silent = sample_file();
+    silent.detections = Detections::digital_silence();
+    silent.pcm_range = Some(crate::types::PcmRange { min: 0.0, max: 0.0 });
+    silent.lattice_score = Some(0.0);
+    silent.clipping = ClippingInfo::unmeasured();
+    silent.discontinuities = Some(Default::default());
+    let mut partial = silent.clone();
+    partial.restrict_to(AnalysisSelection::from_names(["dropouts"]).unwrap());
+    let mut failed = silent.clone();
+    failed.error = Some("decode failed".into());
+    let mut header = sample_file();
+    header.detections = Detections::not_analyzed();
+    header.clipping = ClippingInfo::unmeasured();
+    header.pcm_range = None;
+    header.samples_per_channel = None;
+    header.lattice_score = Some(0.0);
+    let csv = build_csv(&FolderReport {
+        root: String::new(),
+        files: vec![silent, partial, failed, header],
+        has_flac: true,
+    });
+    let mut lines = csv.lines();
+    let header = lines.next().unwrap();
+    let rows = lines
+        .map(|line| line.split(',').collect::<Vec<_>>())
+        .collect::<Vec<_>>();
+    for (name, expected) in [
+        ("clipped", ["false", "", ""]),
+        ("clip_events", ["0", "", ""]),
+        ("peak_dbfs", ["", "", ""]),
+        ("true_peak_dbtp", ["", "", ""]),
+        ("suspected_clicks", ["0", "", ""]),
+        ("suspected_dropouts", ["0", "0", ""]),
+        ("upscaling", ["false", "", ""]),
+        ("lattice_score", ["", "", ""]),
+        ("raw_pcm_peak", ["0", "", ""]),
+    ] {
+        let i = header.split(',').position(|key| key == name).unwrap();
+        assert_eq!([rows[0][i], rows[1][i], rows[2][i]], expected, "{name}");
+        assert_eq!(rows[3][i], "", "header-only {name}");
+    }
+}
+
+#[test]
+fn csv_transcoding_false_requires_a_completed_search() {
+    let mut unsupported = sample_file();
+    unsupported.sample_rate = 96_000;
+    let mut without_score = sample_file();
+    without_score.duration_secs = 0.1;
+    let mut measured = sample_file();
+    measured.lattice_score = Some(0.0);
+    let mut legacy_positive = sample_file();
+    legacy_positive.detections =
+        Detections::from_findings(false, false, true, "Codec signature detected".into());
+    let csv = build_csv(&FolderReport {
+        root: "/music".into(),
+        files: vec![unsupported, without_score, measured, legacy_positive],
+        has_flac: true,
+    });
+    let mut lines = csv.lines();
+    let columns = lines.next().unwrap().split(',').collect::<Vec<_>>();
+    let flag = columns
+        .iter()
+        .position(|&name| name == "transcoding")
+        .unwrap();
+    let score = columns
+        .iter()
+        .position(|&name| name == "lattice_score")
+        .unwrap();
+    let rows = lines
+        .map(|line| line.split(',').collect::<Vec<_>>())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        rows.iter()
+            .map(|row| [row[flag], row[score]])
+            .collect::<Vec<_>>(),
+        [["", ""], ["", ""], ["false", "0.0000"], ["true", ""]]
+    );
+}
+
+#[test]
+fn csv_header_only_dsd_has_no_authenticity_verdict() {
+    let mut header = sample_file();
+    header.format = "DSD64".into();
+    header.badge = Some("DSD64 (unverified)".into());
+    header.detections = Detections::from_findings(
+        false,
+        false,
+        false,
+        "DSD header verified. Content analysis is unavailable for this source profile.".into(),
+    );
+    let mut measured = header.clone();
+    measured.badge = Some("DSD64".into());
+    let csv = build_csv(&FolderReport {
+        root: "/music".into(),
+        files: vec![header, measured],
+        has_flac: false,
+    });
+    let mut lines = csv.lines();
+    let columns = lines.next().unwrap().split(',').collect::<Vec<_>>();
+    let rows = lines
+        .map(|line| line.split(',').collect::<Vec<_>>())
+        .collect::<Vec<_>>();
+    for (name, expected) in [
+        ("badge", ["DSD64 (unverified)", "DSD64"]),
+        ("status", ["Not analyzed", "Clean"]),
+        ("upscaling", ["", "false"]),
+        ("upsampling", ["", "false"]),
+        ("transcoding", ["", ""]),
+        ("lattice_score", ["", ""]),
+    ] {
+        let i = columns.iter().position(|&column| column == name).unwrap();
+        assert_eq!([rows[0][i], rows[1][i]], expected, "{name}");
+    }
 }

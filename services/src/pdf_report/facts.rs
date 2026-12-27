@@ -1,8 +1,12 @@
 //! The measurements of one track as labeled table rows.
+//!
+//! Keep the track's table definitions together so their coverage rules,
+//! missing values and warning styles can be reviewed as one presentation.
 
 use super::format::{clock, measured, number, rate, size, MISSING};
 use flaccompagnon_core::analysis::bitrate_estimate::EstimateBasis;
 use flaccompagnon_core::analysis::stereo::StereoBalance;
+use flaccompagnon_core::decode::flac_md5::is_flac_stream;
 use flaccompagnon_core::{FileAnalysis, FlacMd5Status};
 
 /// One table row; `bad` marks the measurement behind a warning.
@@ -113,8 +117,10 @@ fn lower_bitrate(file: &FileAnalysis) -> bool {
 
 fn authenticity(file: &FileAnalysis) -> Table {
     let found = &file.detections;
-    let checked =
-        ran(file, "authenticity") && found.summary != "Not analyzed" && !found.is_digital_silence();
+    let checked = ran(file, "authenticity")
+        && !file.is_dsd_header_only()
+        && found.summary != "Not analyzed"
+        && !found.is_digital_silence();
     let depth = if found.is_digital_silence() {
         format!("{MISSING} ({})", found.display_status())
     } else {
@@ -136,13 +142,30 @@ fn authenticity(file: &FileAnalysis) -> Table {
     } else {
         "Not found"
     };
-    let narrow = file.lossy_bandwidth_hint.is_some() || (found.lossy && lower_bitrate(file));
-    let bandwidth = if narrow {
+    // The estimate also covers Vorbis. The separate bandwidth hint only
+    // applies to certain MP3/AAC profiles and cannot establish compatibility.
+    let usable_frequency = |hz: f64| hz.is_finite() && hz > 0.0;
+    let hint = file
+        .lossy_bandwidth_hint
+        .as_ref()
+        .is_some_and(|hint| usable_frequency(hint.cutoff_hz));
+    let measured_bandwidth = ran(file, "spectrum")
+        && file.error.is_none()
+        && !file.is_dsd_header_only()
+        && !found.is_digital_silence()
+        && (hint || file.cutoff_hz.is_some_and(usable_frequency));
+    let narrow = measured_bandwidth && (hint || (found.lossy && lower_bitrate(file)));
+    let bandwidth = if !measured_bandwidth {
+        "Not checked"
+    } else if narrow {
         "Narrow"
-    } else if file.lossy_bandwidth_checked {
-        "Normal"
     } else if !found.lossy {
         "Lossless format"
+    } else if file
+        .bitrate_estimate
+        .is_some_and(|estimate| estimate.basis == EstimateBasis::Consistent)
+    {
+        "Normal"
     } else {
         "Not checked"
     };
@@ -152,7 +175,7 @@ fn authenticity(file: &FileAnalysis) -> Table {
         Some(FlacMd5Status::NoSignature) => "No signature",
         Some(FlacMd5Status::Error(_)) => "Could not be verified",
         Some(FlacMd5Status::Present) => "Not checked",
-        None if file.format.eq_ignore_ascii_case("FLAC") => "Not checked",
+        None if is_flac_stream(&file.format, file.codec.as_deref()) => "Not checked",
         None => "Not a FLAC file",
     };
     let bad_md5 = matches!(
@@ -162,7 +185,15 @@ fn authenticity(file: &FileAnalysis) -> Table {
     Table {
         title: "Authenticity",
         rows: vec![
-            row("AAC or MP3 source", source, found.transcoding),
+            row(
+                "AAC or MP3 source",
+                found
+                    .transcode_signatures
+                    .filter(|_| found.transcoding && checked)
+                    .map(|s| s.label())
+                    .unwrap_or_else(|| source.to_owned()),
+                found.transcoding,
+            ),
             row(
                 "Lattice score",
                 measured(file.lattice_score.map(f64::from), 3, ""),
@@ -175,6 +206,11 @@ fn authenticity(file: &FileAnalysis) -> Table {
                 measured(file.cutoff_hz.map(|hz| hz / 1e3), 1, "kHz"),
                 found.upsampling || narrow,
             ),
+            row(
+                "Spectral rolloff (85%)",
+                measured(file.spectral_rolloff_85_hz.map(|hz| hz / 1e3), 2, "kHz"),
+                false,
+            ),
             row("Bandwidth for bitrate", bandwidth, narrow),
             row("FLAC MD5", md5, bad_md5),
         ],
@@ -184,12 +220,8 @@ fn authenticity(file: &FileAnalysis) -> Table {
 fn loudness(file: &FileAnalysis) -> Table {
     let lufs = |value: Option<f32>| measured(value.map(f64::from), 1, "LUFS");
     let peaks = file.loudness_peaks.as_ref();
-    let clipping = &file.clipping;
-    let clipped = if ran(file, "clipping") {
-        clipping.clipped_samples.to_string()
-    } else {
-        MISSING.into()
-    };
+    let clipping = file.measured_clipping();
+    let clipped = clipping.map_or_else(|| MISSING.into(), |c| c.clipped_samples.to_string());
     Table {
         title: "Loudness and level",
         rows: vec![
@@ -215,11 +247,25 @@ fn loudness(file: &FileAnalysis) -> Table {
                 false,
             ),
             row(
-                "True peak",
-                measured(Some(f64::from(clipping.true_peak_dbtp)), 1, "dBTP"),
+                "Track RMS",
+                measured(file.rms_dbfs.map(f64::from), 2, "dBFS"),
                 false,
             ),
-            row("Clipped samples", clipped, clipping.clipped),
+            row(
+                "Crest factor",
+                measured(file.crest_factor_db.map(f64::from), 2, "dB"),
+                false,
+            ),
+            row(
+                "True peak",
+                measured(clipping.map(|c| f64::from(c.true_peak_dbtp)), 1, "dBTP"),
+                false,
+            ),
+            row(
+                "Clipped samples",
+                clipped,
+                clipping.is_some_and(|c| c.clipped),
+            ),
         ],
     }
 }
@@ -248,8 +294,16 @@ fn stereo(file: &FileAnalysis) -> Table {
         None => MISSING,
     };
     let events = |count: Option<u64>| count.map_or(MISSING.into(), |n| n.to_string());
-    let clicks = file.discontinuities.as_ref().map(|d| d.clicks.count);
-    let dropouts = file.discontinuities.as_ref().map(|d| d.dropouts.count);
+    let discontinuities = file
+        .discontinuities
+        .as_ref()
+        .filter(|_| file.error.is_none() && !file.is_dsd_header_only());
+    let clicks = discontinuities
+        .filter(|_| ran(file, "clicks"))
+        .map(|d| d.clicks.count);
+    let dropouts = discontinuities
+        .filter(|_| ran(file, "dropouts"))
+        .map(|d| d.dropouts.count);
     Table {
         title: "Stereo and defects",
         rows: vec![
@@ -268,12 +322,12 @@ fn stereo(file: &FileAnalysis) -> Table {
             ),
             row(
                 "Possible clicks",
-                events(clicks.filter(|_| ran(file, "clicks"))),
+                events(clicks),
                 clicks.is_some_and(|n| n > 0),
             ),
             row(
                 "Possible dropouts",
-                events(dropouts.filter(|_| ran(file, "dropouts"))),
+                events(dropouts),
                 dropouts.is_some_and(|n| n > 0),
             ),
         ],

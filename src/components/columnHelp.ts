@@ -4,6 +4,9 @@
 // described here too. Fuller articles live in docs/, one per measurement.
 import type { ColumnKey } from "./resultColumns";
 
+export const CLIP_EVENT_RULE =
+  "An event starts when at least three consecutive samples on one channel reach 0.9997 of full scale in either direction.";
+
 export const COLUMN_HELP: Record<ColumnKey, string> = {
   checks: "Checks that were not performed or did not return a result. Hover for details.",
   signal:
@@ -19,7 +22,7 @@ export const COLUMN_HELP: Record<ColumnKey, string> = {
   bits:
     "Bit depth the file declares: how finely each sample is stored. CD uses 16-bit, studio files often 24-bit. MP3, AAC, Ogg and Opus store no samples and so declare no depth; they show float, as do real floating-point WAV files. Float says nothing about quality.",
   realBits:
-    "Bit depth the samples really use. 24-bit in Bits next to 16-bit here suggests a 16-bit recording saved in a larger file. The ≈ symbol marks an estimate, including when shaped export noise occupies the low bits. A dash means there is nothing to measure: lossy, float and DSD files, formats whose original samples are not available (APE, WavPack), digital silence, or a check that did not run.",
+    "Bit depth the samples really use. 24-bit in Bits next to 16-bit here suggests a 16-bit recording saved in a larger file. The ≈ symbol marks an estimate. Integer APE and lossless integer WavPack use the same check as FLAC. A dash can mean digital silence, a skipped check, or unavailable integer samples such as float, DSD, hybrid WavPack or lossy audio.",
   bitrate:
     "Average bitrate of the audio, without tags or cover art. Formats whose decoder does not count its packets, such as APE, WavPack and DSD, use the whole file: size × 8 ÷ duration.",
   estBitrate:
@@ -28,9 +31,9 @@ export const COLUMN_HELP: Record<ColumnKey, string> = {
   modified: "The file’s modification date on disk.",
   size: "File size on disk in decimal units (1 kB = 1000 bytes); hover for the exact byte count.",
   detections:
-    "Checks for Upscaling (unused precision), Upsampling (a persistent spectral drop on every active channel at a high sample rate) and Transcoding (a lossy codec’s quantization lattice inside a lossless file). Digital silence means every sample on all channels is zero. Clean means the checks found no issues in the signal.",
+    "Checks for Upscaling (unused precision), Upsampling (a persistent spectral drop on every active channel at a high sample rate) and Transcoding (AAC or MP3 evidence in a lossless file). Hover over Transcoded for both signatures and AAC stability. Uncertain keeps the alert. Unverified means the extra check was unavailable. Digital silence means every sample on all channels is zero. Clean means the checks found no issues in the signal.",
   cutoff:
-    "Where the treble ends. CD audio can reach about 22 kHz; MP3 and AAC often stop between 16 and 20 kHz. Highest frequency with appreciable content. A dark recording can also end early, so a cutoff alone never names a codec.",
+    "The highest frequency with appreciable energy across all channels. Opposite polarities cannot cancel. If only the last partial window contains sound, the analyzer uses that shorter passage. Short clips give less precise frequencies. The cutoff alone cannot identify a codec.",
   channels: "Number of audio channels.",
   stereo:
     "Relationship between left and right: Fake stereo when both channels are the same or nearly so, the whole-track correlation, and a likely polarity inversion. +1 means both channels move together, 0 that they are unrelated or widely spread, −1 that they are opposite and can cancel out on a mono speaker.",
@@ -44,10 +47,10 @@ export const COLUMN_HELP: Record<ColumnKey, string> = {
   dcOffset:
     "How far the waveform’s average sits from zero, as a percentage of full scale. Close to 0 is normal. A large offset wastes headroom and can click at edits. Hover for each channel’s signed value.",
   clicks:
-    "Conservative candidates for short click-like impulses, with times on hover. Places to listen to, not proof of damage.",
-  dropouts: "Exact-zero gaps inside the audio, which can come from a damaged rip or edit.",
-  clipping:
-    "Clipping happens when the sound is too loud for the file and its peaks are cut flat, which can sound distorted. Counts events (3 or more consecutive samples at full scale) and shows the sample peak in dBFS.",
+    "Candidates for short click-like impulses, with times on hover. A dash means no reading is available.",
+  dropouts:
+    "Exact-zero gaps inside the audio, which can come from a damaged rip or edit. A dash means no reading is available.",
+  clipping: `${CLIP_EVENT_RULE} The count helps locate possible clipping. A dash indicates a missing measurement. The sample peak is capped at 0 dBFS. Raw PCM peak in Full analysis results also shows floating-point values above full scale.`,
   truePeak:
     "The highest level the sound reaches once played, including between the stored samples (4× oversampling), in dBTP. Above 0 some players and converters may distort; common on loud masters.",
   loudness:
@@ -60,6 +63,10 @@ export const COLUMN_HELP: Record<ColumnKey, string> = {
     "Loudness range in LU: the difference between the quiet and loud parts of the track. A low value means an even level throughout; a high one means quiet and loud passages.",
   dynamics:
     "Dynamic range (DR), in dB: how far the peaks rise above the loudest passages. 12 or more is shown in green. Below 8 usually means heavily compressed, “loud” mastering. It says nothing about losslessness.",
+  trackRms:
+    "Average signal level of the entire track in dBFS, including all channels and silent passages. Closer to 0 is higher. Unlike LUFS, it does not follow how the ear hears different pitches.",
+  crestFactor:
+    "How far the highest sample rises above the average level (RMS) of the entire track, in dB. Dynamics (DR) uses only the loudest passages.",
   artist: "Artist tag.",
   album: "Album tag.",
   title: "Title tag.",

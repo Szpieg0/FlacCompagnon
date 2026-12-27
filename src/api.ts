@@ -33,6 +33,8 @@ import type {
   PlaylistFormat,
   Relocation,
   RenameResult,
+  SavedInspectionImage,
+  SavedInspectionImages,
   SignBatch,
   SignProgress,
   PdfSummary,
@@ -66,10 +68,13 @@ const listedTrack = (file: FileAnalysis) => ({
   codec: file.codec,
   channels: file.channels,
   declared_bits: file.declared_bits,
+  flac_md5: file.flac_md5 ?? null,
+  file_md5: file.file_md5 ?? null,
   decoder_provenance: file.decoder_provenance ?? null,
   bit_depth_revision: file.bit_depth_revision ?? null,
-  lattice_searched: file.lattice_score != null,
-  transcode_revision: file.transcode_revision ?? null,
+  signal_revision: file.signal_revision ?? null,
+  samples_per_channel: file.samples_per_channel ?? null,
+  spectral_rolloff_85_hz: file.spectral_rolloff_85_hz ?? null,
   lossy_bandwidth_checked:
     file.lossy_bandwidth_checked === true || file.lossy_bandwidth_hint != null,
   has_album_evidence: file.album_loudness != null,
@@ -79,6 +84,11 @@ const listedTrack = (file: FileAnalysis) => ({
 /** `analyses` is Settings › Checks to run; `null` runs every check. */
 export const analyzePaths = (targets: string[], files: FileAnalysis[], analyses: string[] | null) =>
   invoke<AnalysisBatch>("analyze_paths", { targets, listed: files.map(listedTrack), analyses });
+
+export const pickAudioTargets = (analyze: boolean) => invoke<string[]>("pick_audio_targets", { analyze });
+
+export const openAudioPaths = (targets: string[]) =>
+  invoke<FolderReport>("open_audio_paths", { targets });
 
 export const measureAlbumLoudness = (
   files: FileAnalysis[],
@@ -358,10 +368,14 @@ export const inspectionWaveform = (
 ) => invoke<InspectionEnvelope[]>("inspection_waveform", { id, start, end, channel, split });
 export const inspectionLoudness = (id: number) =>
   invoke<InspectionLoudnessPoint[]>("inspection_loudness", { id });
-export const inspectionThumbnail = (path: string) =>
-  invoke<ArrayBuffer>("inspection_thumbnail", { path });
+export const inspectionThumbnail = (path: string, legacyFolder?: boolean) =>
+  invoke<ArrayBuffer>("inspection_thumbnail", { path, legacyFolder });
 export const inspectionImage = (id: number, prefix: string, name: string) =>
   invoke<ArrayBuffer>("inspection_image", { id, prefix, name });
+export const inspectionSavedImages = (path: string, prefix: string) =>
+  invoke<SavedInspectionImages>("inspection_saved_images", { path, prefix });
+export const inspectionSavedImage = (path: string, prefix: string, image: SavedInspectionImage) =>
+  invoke<ArrayBuffer>("inspection_saved_image", { path, prefix, ...image });
 export const saveInspection = (id: number, stem: string, bytes: ArrayBuffer) =>
   invoke<string>("save_inspection", bytes, {
     headers: { "x-inspection-id": String(id), "x-inspection-stem": stem },

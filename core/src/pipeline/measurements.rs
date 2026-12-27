@@ -3,10 +3,66 @@ use crate::analysis::{detections, lossy, spectrum};
 use crate::decode;
 use crate::dsd as dsd_format;
 use crate::types::FileAnalysis;
+use crate::{AnalysisKind, AnalysisSelection};
+use std::path::Path;
+
+/// Run the same requested checks and quality rules for all PCM decoders.
+pub(super) fn finish_pcm(
+    path: &Path,
+    outcome: decode::DecodeOutcome,
+    packets: decode::PacketStats,
+    result: &mut FileAnalysis,
+    selection: AnalysisSelection,
+    cancelled: &(dyn Fn() -> bool + Sync),
+) {
+    use crate::transcode::{supported_rate_khz, AacParams, LatticeSkip, Mp3Params};
+
+    let check = selection.enabled(AnalysisKind::Authenticity)
+        && !outcome.codec.as_deref().is_some_and(lossy::is_lossy_codec);
+    // Zero PCM has no codec grid. Preserve the neutral result without
+    // decoding the file again or manufacturing a measured score.
+    let silent = check && outcome.analyzer.is_digital_silence();
+    let transcoded = (check && !silent).then(|| {
+        // Avoid allocating a second, whole-track decode for untabulated rates.
+        if supported_rate_khz(outcome.sample_rate).is_none() {
+            return Err(LatticeSkip::UnsupportedRate(outcome.sample_rate));
+        }
+        super::stage::enter(super::stage::Stage::TranscodingSearch);
+        super::transcode::detect_with_depth(
+            path,
+            outcome.declared_bits,
+            &AacParams::default(),
+            &Mp3Params::default(),
+            cancelled,
+        )
+    });
+    if matches!(transcoded, Some(Err(LatticeSkip::Cancelled))) || cancelled() {
+        result.error = Some("decode error: cancelled".into());
+        return;
+    }
+    let signatures = transcoded
+        .as_ref()
+        .and_then(|res| res.as_ref().ok())
+        .and_then(|(_, s)| *s);
+    let evidence = transcoded.map(|r| r.map(|(e, _)| e));
+    let dsd_heritage = apply_outcome(outcome, result, evidence, packets);
+    if let Some(signatures) = signatures.filter(|_| result.detections.transcoding) {
+        result.detections.transcode_signatures = Some(signatures);
+        result
+            .detections
+            .detail
+            .push_str(&format!(". Signature evidence — {}.", signatures.label()));
+    }
+    if silent {
+        result.detections = detections::Detections::digital_silence();
+    } else if check {
+        result.badge = super::hires_badge(result, dsd_heritage);
+    }
+}
 
 /// Fold a successful decode into `result`, and return the DSD-heritage rise
 /// (in dB) if the ultrasonic content shows one.
-pub(super) fn apply_outcome(
+fn apply_outcome(
     outcome: decode::DecodeOutcome,
     result: &mut FileAnalysis,
     transcoded: Option<crate::transcode::LatticeResult>,
@@ -23,8 +79,7 @@ pub(super) fn apply_outcome(
         .analyzer
         .finish(outcome.sample_rate, outcome.declared_bits);
 
-    result.cutoff_hz = Some(summary.cutoff_hz);
-    result.cutoff_ratio = Some(summary.cutoff_ratio);
+    apply_signal(result, &summary);
     let audio_duration = packets.untrimmed_frames as f64 / f64::from(outcome.sample_rate);
     let audio_bitrate = super::record::bitrate_kbps(packets.audio_bytes, audio_duration);
     result.bitrate_kbps = audio_bitrate;
@@ -40,28 +95,11 @@ pub(super) fn apply_outcome(
         .as_ref()
         .and_then(|r| r.as_ref().ok())
         .map(|e| e.likelihood as f32);
-    result.clipping = summary.clipping.clone();
-    result.dr_db = summary.dr_db;
-    result.integrated_lufs = summary.integrated_lufs;
-    result.loudness_peaks = summary.loudness_peaks;
-    result.loudness_range_lu = summary.loudness_range_lu;
     // Bounded event lists are cheap to copy; classification still borrows
     // the complete summary below.
     result.discontinuities = summary.discontinuities.clone();
-    result.stereo_balance = summary.stereo_balance;
-    result.high_frequency_stereo = summary.high_frequency_stereo;
-    // At most 32 means; retain the summary for classification below.
-    result.dc_offset = summary.dc_offset.clone();
-    result.local_phase = summary.local_phase;
     result.bit_depth_evidence = summary.bit_depth_evidence;
 
-    if outcome.channels >= 2 {
-        result.fake_stereo = Some(summary.fake_stereo);
-    }
-    if outcome.channels == 2 {
-        result.phase_correlation = summary.phase_correlation;
-        result.phase_inverted = summary.phase_correlation.map(|_| summary.phase_inverted);
-    }
     let real_bits = match (outcome.declared_bits, summary.real_bit_depth) {
         (Some(_), Some(real)) => {
             result.real_bit_depth = Some(real);
@@ -106,4 +144,40 @@ fn band_edge(
     let fft_size = summary.fft_size();
     let drop_db = spectrum::edge_drop(&summary.spectrum_db, result.sample_rate, fft_size, hz);
     Some(spectrum::BandEdge { hz, drop_db })
+}
+
+/// Both PCM and decoded DSD report levels and channel evidence on decoded frames.
+pub(super) fn apply_signal(
+    result: &mut FileAnalysis,
+    summary: &crate::analysis::analyzer::AnalysisSummary,
+) {
+    result.samples_per_channel = summary.samples_per_channel;
+    // A spectrum with no energy has no cutoff. A measured rolloff of 0 Hz
+    // still describes a signal with energy at DC.
+    let rolloff_hz = summary.spectral_rolloff_85_hz;
+    result.cutoff_hz = rolloff_hz.map(|_| summary.cutoff_hz);
+    result.cutoff_ratio = rolloff_hz.map(|_| summary.cutoff_ratio);
+    result.spectral_rolloff_85_hz = rolloff_hz;
+    result.rms_dbfs = summary.rms_dbfs;
+    result.crest_factor_db = summary.crest_factor_db;
+    result.noise_floor = summary.noise_floor;
+    result.clipping = summary.clipping.clone();
+    result.pcm_range = summary.pcm_range;
+    result.dr_db = summary.dr_db;
+    result.integrated_lufs = summary.integrated_lufs;
+    result.loudness_peaks = summary.loudness_peaks;
+    result.loudness_range_lu = summary.loudness_range_lu;
+    result.stereo_balance = summary.stereo_balance;
+    result.stereo_side_mid = summary.stereo_side_mid;
+    result.stereo_mid_side_energy = summary.stereo_mid_side_energy;
+    result.high_frequency_stereo = summary.high_frequency_stereo;
+    // At most 32 means; retain the summary for classification below.
+    result.dc_offset = summary.dc_offset.clone();
+    result.local_phase = summary.local_phase;
+    result.fake_stereo = (result.channels >= 2 && summary.samples_per_channel.is_some())
+        .then_some(summary.fake_stereo);
+    if result.channels == 2 {
+        result.phase_correlation = summary.phase_correlation;
+        result.phase_inverted = summary.phase_correlation.map(|_| summary.phase_inverted);
+    }
 }

@@ -1,4 +1,5 @@
-import { batch, createMemo, createSignal, onCleanup } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import type { FileAnalysis } from "../types";
 import type { createAppState } from "./createAppState";
 import { useInspection } from "../inspection/useInspection";
 import type { Finding } from "../inspection/evidence";
@@ -7,6 +8,21 @@ import { SpectrumCache } from "../inspection/spectrumCache";
 
 export const RENAME_CLICK_GAP_MS = 500;
 const TAGS_HIDDEN_KEY = "tagPanelHidden";
+
+// Album loudness updates replace a report row without changing the opened audio.
+function sameInspectionSource(previous: FileAnalysis | undefined, next: FileAnalysis | undefined) {
+  return previous === next || (
+    !!previous && !!next &&
+    previous.path === next.path &&
+    previous.file_name === next.file_name &&
+    previous.declared_bits === next.declared_bits &&
+    previous.size_bytes === next.size_bytes &&
+    previous.modified_unix === next.modified_unix &&
+    previous.modified_subsec_nanos === next.modified_subsec_nanos &&
+    previous.file_crc32 === next.file_crc32 &&
+    previous.file_md5 === next.file_md5
+  );
+}
 
 // Same wrapped-localStorage pattern as useColumnPrefs.ts.
 function readHidden(): boolean {
@@ -32,15 +48,25 @@ export function useTrackInspection(app: ReturnType<typeof createAppState>) {
   const [hold, delay] = createSignal(false);
   // Closing the tag panel only hides it; the selection stays, and the
   // summary strip offers a Tags button to bring it back. Remembered.
-  const [tagsHidden, setTagsHidden] = createSignal(readHidden());
+  const [analysisTagsHidden, setAnalysisTagsHidden] = createSignal(readHidden());
+  const [batchTagsHidden, setBatchTagsHidden] = createSignal(false);
+  const hasSelection = () => app.selection.selectedPaths.length > 0;
+  const tagsHidden = () => app.analysis.tagsOnly() ? batchTagsHidden() : analysisTagsHidden();
   const hideTags = (hidden: boolean) => {
-    setTagsHidden(hidden);
+    if (app.analysis.tagsOnly()) {
+      setBatchTagsHidden(hidden);
+      return;
+    }
+    setAnalysisTagsHidden(hidden);
     try {
       localStorage.setItem(TAGS_HIDDEN_KEY, hidden ? "1" : "0");
     } catch {
       /* ignore */
     }
   };
+  createEffect(() => {
+    if (!app.analysis.tagsOnly() || !hasSelection()) setBatchTagsHidden(false);
+  });
   const drafts = new Map<string, ViewDraft>();
   const spectra = new SpectrumCache();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -61,7 +87,7 @@ export function useTrackInspection(app: ReturnType<typeof createAppState>) {
   }
   const disabled = () => app.appBusy() || !!app.pendingAction() || !!app.editingPath();
   function open(target: string, finding?: Finding) {
-    if (!disabled()) choose(target, finding);
+    if (!disabled() && !app.analysis.tagsOnly()) choose(target, finding);
   }
   const preview = createMemo(() => {
     const files = app.displayedFiles();
@@ -80,11 +106,12 @@ export function useTrackInspection(app: ReturnType<typeof createAppState>) {
     const current = path();
     // Rust keeps one active inspection session. Reopen this track after the
     // one-file viewer closes so neither view uses a retired session.
-    if (app.appBusy() || app.oneFile.view()) return;
+    if (app.analysis.tagsOnly() || app.oneFile.view()) return;
+    if (app.appBusy() && !(current && app.analysis.measuringAlbum)) return;
     const file = current ? app.displayedFiles().find((f) => f.path === current) : preview();
     if (!file || file.error || app.presence.missing.has(file.path)) return;
     return file;
-  });
+  }, undefined, { equals: sameInspectionSource });
   // Keep the decode alive while expanding the preview into the full inspector.
   const audio = createMemo(() => {
     const file = source();
@@ -106,9 +133,10 @@ export function useTrackInspection(app: ReturnType<typeof createAppState>) {
     choose,
     select,
     open,
-    showTags: () => !hold() && !tagsHidden() && app.selection.selectedPaths.length > 0,
-    tagsHidden,
-    // Unsaved edits live in the panel, so hiding it asks first, like deselecting.
+    showTags: () => !hold() && !tagsHidden() && hasSelection(),
+    canReopenTags: () => tagsHidden() && (!app.analysis.tagsOnly() || hasSelection()),
+    // Unapplied panel edits belong to the selection. Changes already applied
+    // to the table stay available when this panel closes.
     closeTags: () => app.guardTagDraft(() => hideTags(true)),
     openTags: () => hideTags(false),
   };

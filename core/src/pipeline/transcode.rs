@@ -26,7 +26,7 @@ use std::path::Path;
 
 use crate::decode::decode_to_pcm_cancellable;
 use crate::transcode::{
-    aac, mp3, supported_rate_khz, AacParams, LatticeResult, LatticeSkip, Mp3Params,
+    search, supported_rate_khz, AacParams, LatticeResult, LatticeSkip, Mp3Params, Signatures,
     TranscodeEvidence,
 };
 
@@ -43,10 +43,10 @@ const MAX_CHANNELS: usize = 2;
 ///
 /// Both detectors run, and both must: they look in different transforms, so a
 /// file the AAC sweep calls clean can still be an MP3 transcode, and vice
-/// versa. Measured on synthesizer pads decoded from 128 kbps MP3, the MP3 sweep
-/// found contrasts of 50 to 76 while the AAC sweep stayed at 4, no different
-/// from the lossless originals: the AAC detector alone would have declared
-/// those files genuine.
+/// versa. Measured on a real 128 kbps MP3 re-wrapped as FLAC, the MP3 sweep
+/// scored 0.184 against its threshold while the AAC sweep scored 0.011 against
+/// its own 0.0125 — the AAC detector would have declared that file genuine on
+/// its own.
 ///
 /// Doubling the sweep doubles the cost, which is the most expensive step in
 /// the app. It is not optional all the same: half a detector is a detector
@@ -63,6 +63,17 @@ pub fn detect(
     mp3_params: &Mp3Params,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> LatticeResult {
+    detect_with_depth(path, None, aac_params, mp3_params, cancelled).map(|(e, _)| e)
+}
+
+/// Reuse the depth from the measurement pass without probing the file again.
+pub(super) fn detect_with_depth(
+    path: &Path,
+    bits: Option<u32>,
+    aac_params: &AacParams,
+    mp3_params: &Mp3Params,
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<(TranscodeEvidence, Option<Signatures>), LatticeSkip> {
     if cancelled() {
         return Err(LatticeSkip::Cancelled);
     }
@@ -83,20 +94,25 @@ pub fn detect(
     // an extra copy of a whole track actually matters.
     drop(pcm.samples);
 
-    let found_aac = aac::detect(&channels, pcm.sample_rate, aac_params, cancelled);
-    if cancelled() {
-        return Err(LatticeSkip::Cancelled);
-    }
-    let found_mp3 = mp3::detect(&channels, pcm.sample_rate, mp3_params, cancelled);
-    if cancelled() {
-        return Err(LatticeSkip::Cancelled);
-    }
-    combine(
-        found_aac,
-        found_mp3,
-        aac_params.min_contrast,
-        mp3_params.min_contrast,
-    )
+    let found = search(
+        &channels,
+        pcm.sample_rate,
+        bits,
+        aac_params,
+        mp3_params,
+        cancelled,
+    )?;
+    let best = combine(
+        found.aac,
+        found.mp3,
+        aac_params.significance,
+        mp3_params.significance,
+    )?;
+    let signatures = best.detected.then_some(Signatures {
+        mp3: found.mp3.is_some_and(|m| m.detected),
+        aac: found.aac_confidence,
+    });
+    Ok((best, signatures))
 }
 
 fn combine(
@@ -105,16 +121,18 @@ fn combine(
     aac_threshold: f64,
     mp3_threshold: f64,
 ) -> LatticeResult {
-    // A positive from either codec wins outright. The likelihoods are *not*
-    // comparable across detectors, because each searches its own bands and
-    // scalefactors; the contrast against the detector's own threshold is.
+    // A positive from either codec wins outright — the likelihoods are *not*
+    // comparable across detectors, since each is a fraction measured against
+    // its own threshold, and the two thresholds differ. Comparing the raw
+    // numbers would let a near-miss on one codec outrank a clear hit on the
+    // other.
     match (found_aac, found_mp3) {
         (Some(a), Some(m)) => Ok(match (a.detected, m.detected) {
             (true, false) => a,
             (false, true) => m,
             // Both agree: report whichever is further past its own threshold.
             _ => {
-                let margin = |e: &TranscodeEvidence, threshold: f64| e.contrast / threshold;
+                let margin = |e: &TranscodeEvidence, lambda: f64| e.likelihood / lambda;
                 if margin(&m, mp3_threshold) > margin(&a, aac_threshold) {
                     m
                 } else {
@@ -129,13 +147,13 @@ fn combine(
     }
 }
 
-/// Split interleaved samples into one `f64` buffer per channel, keeping at
-/// most [`MAX_CHANNELS`].
+/// Split interleaved samples into one `f64` buffer for each of the first two
+/// channels.
 ///
 /// `None` for a zero-channel or empty decode — both mean there is nothing to
 /// analyze, and neither should reach the detector as an empty channel list it
 /// would have to guess about.
-fn deinterleave(samples: &[f32], channels: usize) -> Option<Vec<Vec<f64>>> {
+pub fn deinterleave(samples: &[f32], channels: usize) -> Option<Vec<Vec<f64>>> {
     if channels == 0 || samples.is_empty() {
         return None;
     }

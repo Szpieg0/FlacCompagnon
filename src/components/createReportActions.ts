@@ -1,21 +1,12 @@
 import { onCleanup } from "solid-js";
 import { open } from "@tauri-apps/plugin-dialog";
 import * as api from "../api";
-import { AUDIO_FILE_FILTER } from "../format";
 import { LatestRequest } from "./latestRequest";
 import type { useAnalysis } from "./useAnalysis";
 import type { useMissingFiles } from "./useMissingFiles";
 import type { useSelection } from "./useSelection";
 import type { useTagCache } from "./useTagCache";
 import type { useToast } from "./useToast";
-const REPORT_FILE_FILTER = { name: "Analysis report", extensions: ["json"] };
-/// What each native picker offers. A native dialog selects either folders or
-/// files, never both, which is why the start screen has a button for each.
-const PICKERS = {
-  folder: { directory: true, multiple: true },
-  file: { directory: false, multiple: true, filters: [AUDIO_FILE_FILTER] },
-  report: { directory: false, multiple: false, filters: [REPORT_FILE_FILTER] },
-};
 interface Options {
   analysis: ReturnType<typeof useAnalysis>;
   busy: () => boolean;
@@ -24,6 +15,7 @@ interface Options {
   selection: ReturnType<typeof useSelection>;
   toastState: ReturnType<typeof useToast>;
   guardTagDraft: (run: () => void, discards?: boolean) => void;
+  guardTagRows: (run: () => void, paths?: readonly string[]) => void;
 }
 /** ReportActions retains the existing native interaction contract. */
 export function createReportActions({
@@ -34,6 +26,7 @@ export function createReportActions({
   selection,
   toastState,
   guardTagDraft,
+  guardTagRows,
 }: Options) {
   let active = true;
   let relocation = 0;
@@ -79,7 +72,7 @@ export function createReportActions({
         showNoMatches();
         return;
       }
-      guardTagDraft(() => {
+      guardTagDraft(() => guardTagRows(() => {
         if (!current()) return;
         const moves = availableMoves();
         if (moves.length === 0) {
@@ -98,37 +91,57 @@ export function createReportActions({
             ? `Relocated all ${moves.length} file${moves.length === 1 ? "" : "s"}.`
             : `Relocated ${moves.length} of ${missing.length} — ${rest} still missing.`,
         );
-      });
+      }, availableMoves().map((move) => move.from)));
     } catch (e) {
       if (current()) toastState.showToast(String(e), "error");
     }
   };
   const loadReport = (path: string) =>
-    guardTagDraft(() => {
+    guardTagDraft(() => guardTagRows(() => {
       if (!busy()) void analysis.loadReport(path);
-    });
+    }));
 
-  const pick = async (kind: keyof typeof PICKERS) => {
+  const pick = async (kind: "analysis" | "folder" | "report" | "audio" | "audio-folder") => {
+    const canOpenAudio = () => !analysis.orderedFiles.length || analysis.tagsOnly();
+    const forTags = kind === "audio" || kind === "audio-folder";
     if (busy() || picking) return;
+    if (forTags && !canOpenAudio()) {
+      toastState.showToast("Clear the analysis results before opening a list for tag editing.");
+      return;
+    }
     const report = analysis.report;
+    const directory = kind === "folder" || kind === "audio-folder";
     picking = true;
-    const result = await reportPicker.run(() => open(PICKERS[kind]));
+    const result = await reportPicker.run<string | string[] | null>(() => kind === "audio" || kind === "analysis"
+      ? api.pickAudioTargets(kind === "analysis")
+      : open({
+          directory,
+          multiple: kind === "folder",
+          title: kind === "folder" ? "Choose folders to analyze"
+            : kind === "audio-folder" ? "Open audio folder without analysis" : undefined,
+          filters: kind === "report" ? [{ name: "Analysis report", extensions: ["json"] }] : undefined,
+        }),
+    );
     picking = false;
     if (!result.isCurrent() || busy() || analysis.report !== report) return;
     if (result.status === "error") {
       toastState.showToast(`Unable to open the ${kind} picker. ${String(result.error)}`, "error");
-    } else if (result.status === "success" && result.value) {
-      const paths = [result.value].flat();
-      if (paths.length === 0) return;
-      if (kind === "report") loadReport(paths[0]);
+    } else if (result.status === "success" && result.value != null) {
+      const paths = Array.isArray(result.value) ? result.value : [result.value];
+      if (!paths.length) return;
+      if (forTags) {
+        await analysis.openFiles(paths);
+      } else if (kind === "report") loadReport(paths[0]);
       else await analysis.analyze(paths);
     }
   };
   return {
     relocateMissing,
     loadReport,
-    pickFolders: () => pick("folder"),
-    pickFiles: () => pick("file"),
+    pickAnalysisTargets: () => pick("analysis"),
+    pickAudioTargets: () => pick("audio"),
+    pickAudioFolder: () => pick("audio-folder"),
+    pickFolder: () => pick("folder"),
     pickReport: () => pick("report"),
   };
 }

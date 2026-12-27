@@ -89,6 +89,8 @@ ffmpeg -n -f lavfi -i 'anoisesrc=sample_rate=44100:amplitude=0.15:duration=5:see
 
 ## Validation sur corpus
 
+La campagne de décembre 2026 a représenté **environ 4 h 30** pour affiner le détecteur, préparer les fichiers de test et valider les changements. Le total des durées des sessions de travail enregistrées est arrondi à la demi-heure.
+
 La comparaison a commencé par une décompilation locale de l’exécutable macOS de **Lossless Audio Checker 2.0.5 (LAC)** pour comprendre ce qu’examine cet outil de référence. Pour comparer les détecteurs, nous avons exécuté LAC sur les mêmes WAV que la CLI de FlacCompagnon. Les modifications de FlacCompagnon ont été développées en Rust à partir de mesures spectrales et de transformations audio contrôlées. L’étude et le développement ont été réalisés avec l’assistance de **ChatGPT Astra 6.3**, avec l’effort de raisonnement réglé sur **Très élevé**. Lacroix, Prime, Remy et Derrien décrivent les travaux à l’origine de LAC dans la [communication AES 9416](https://aes.org/publications/elibrary-page/?id=17972).
 
 Le [résumé de la communication AES de 2015](https://aes.org/publications/elibrary-page/?id=17972) annonce 91,3 % de réussite pour le test de suréchantillonnage historique de LAC sur son propre corpus musical. Le résumé public ne donne ni la liste des titres ni la taille du corpus. Les résultats ci-dessous proviennent d’un nouvel essai de LAC 2.0.5 sur les sources recensées en annexe.
@@ -133,6 +135,24 @@ Les 123 témoins comparables posent deux questions. Sur les conversions réalis�
 **Comment lire le 0/65.** FlacCompagnon a retrouvé les 23 conversions de la première série et laissé les 65 autres fichiers sans alerte. Parmi ces 65, les trois signaux natifs à filtrage progressif servent précisément à vérifier si une bande passante limitée est prise pour un rééchantillonnage. LAC a signalé les trois. Le groupe comprend aussi des signaux à canaux mixtes et des cas de durée ou de conteneur. Le total de 17 indique le nombre d’alertes sur ce groupe hétérogène.
 
 **Sur les 15 témoins natifs**, l’origine est connue. Les deux outils ont signalé les trois synthèses à filtre abrupt. LAC a aussi signalé huit autres synthèses. Sur ces essais, FlacCompagnon a donc retrouvé davantage de conversions et produit moins de fausses alertes sur les témoins natifs. [Détail des groupes](../research/upsampling/comparison/groups.tsv)
+
+### Temps de traitement par corpus
+
+| Corpus     |     WAV |        LAC 2.0.5 | FlacCompagnon 0.12.1 | Écart par rapport à LAC |
+| ---------- | ------: | ---------------: | -------------------: | ----------------------: |
+| Upsampling |     504 |     3 min 34,9 s |         3 min 22,2 s |                  −5,9 % |
+| Upscaling  |     388 |     2 min 01,8 s |        26 min 46,7 s |               +1219,5 % |
+| **Total**  | **892** | **5 min 36,7 s** |    **30 min 08,9 s** |            **+437,3 %** |
+
+Le chronomètre couvre la **détection d’authenticité**, exécutée avec la même commande pour les deux corpus. Il compte le lancement des processus et la lecture WAV. Les deux outils ont reçu les mêmes fichiers et ont travaillé jusqu’à six WAV en parallèle. Le total est la somme des deux passages mesurés sur le même Mac M2 Pro avec les mêmes binaires, LAC x86-64 sous Rosetta 2 et FlacCompagnon arm64 au commit `c07b88db`. [Protocole Upsampling](../research/upsampling/comparison/README.md) · [Protocole Upscaling](../research/upscaling/comparison/README.md)
+
+Sur le corpus **Upsampling**, FlacCompagnon a terminé 12,7 secondes plus tôt, soit 5,9 % de temps en moins. Les 504 WAV sont compris entre 88,2 et 384 kHz et sollicitent surtout les contrôles de fréquence et de profondeur. Le passage dans l’ordre inverse sur 72 WAV a donné 33,9 s pour LAC et 31,6 s pour FlacCompagnon. [Durées par groupe](../research/upsampling/comparison/timings.tsv)
+
+Sur le corpus **Upscaling**, FlacCompagnon a pris 13,2 fois le temps de LAC. Ce corpus contient 343 WAV à 44,1 ou 48 kHz. Ces fréquences permettent également la recherche de signatures MP3 et AAC dans FlacCompagnon. Sur 388 WAV, 326 correspondent à l’empreinte de l’étude précédente. Les 62 autres reprennent leur recette avec un nouveau tirage de dither, identique pour les deux outils. Le passage dans l’ordre inverse sur 60 WAV a donné 19,0 s pour LAC et 4 min 10,9 s pour FlacCompagnon. [Durées par groupe](../research/upscaling/comparison/timings.tsv) · [Empreintes des WAV chronométrés](../research/upscaling/comparison/timed-wavs.tsv)
+
+Le corpus Upscaling dispose aussi d’une [mesure avec et sans recherche de signatures MP3 et AAC](upscaling.md#avec-et-sans-recherche-de-signatures-mp3-et-aac). Le total du tableau correspond au mode Authenticity standard pour les deux corpus.
+
+L’**analyse complète** de FlacCompagnon couvre aussi la sonie, la dynamique, le true peak, la phase stéréo, les impulsions et les coupures suspectes, ainsi que l’intégrité MD5 des FLAC qui contiennent une signature. Les temps du tableau concernent le mode Authenticity. [Modes d’analyse](cli.md)
 
 ## Annexe — sources des enregistrements
 

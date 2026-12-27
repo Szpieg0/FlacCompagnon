@@ -21,7 +21,6 @@ mod measurements;
 mod record;
 mod source;
 pub mod stage;
-use measurements::apply_outcome;
 pub mod transcode;
 
 use std::path::Path;
@@ -94,6 +93,17 @@ pub fn analyze_file_selected_cancellable(
     analyze_selected_cancellable(path, opts, selection, cancelled)
 }
 
+/// Build a list row from filesystem metadata and the container header, without
+/// decoding audio, calculating fingerprints or running any checks.
+pub fn list_file(path: &Path) -> FileAnalysis {
+    let (mut file, _) = record::skeleton(path, false, &|| false);
+    file.format = decode::ext_canonical(path).unwrap_or_default().into();
+    flag_container_mismatch(path, &mut file, true);
+    file.analyses_run = Some(Vec::new());
+    file.decoder_provenance = None;
+    file
+}
+
 fn analyze_contents(
     path: &Path,
     opts: &ScanOptions,
@@ -150,7 +160,7 @@ fn analyze_contents(
     match native {
         Ok(Some(source)) => {
             stage::enter(stage::Stage::Decoding);
-            additional::analyze(source, &mut result, selection, cancelled);
+            additional::analyze(path, source, &mut result, selection, cancelled);
             flag_container_mismatch(path, &mut result, false);
             return result;
         }
@@ -162,11 +172,10 @@ fn analyze_contents(
         Ok(None) => {}
     }
 
-    // Single decode pass. FLAC files go through the fused claxon path, which
-    // feeds the analyzer AND hashes the MD5 from the same decoded samples —
-    // nothing is decoded twice. If that fast path fails (corrupt or misnamed
-    // file), fall back to symphonia so the analysis still happens; the MD5
-    // column then reports the error.
+    // FLAC analysis and MD5 share one streaming decode. The AAC/MP3 search
+    // can request a separate whole-track decode at supported rates.
+    // If the fast path fails, Symphonia can still decode some misnamed
+    // or damaged files. Keep the MD5 result separate from that fallback.
     let mut flac_md5_status: Option<FlacMd5Status> = None;
     stage::enter(stage::Stage::Decoding);
     let decoded = if is_flac {
@@ -198,32 +207,9 @@ fn analyze_contents(
         decode::decode_and_analyze_selected(path, selection, cancelled)
     };
 
-    // Sigma-delta noise heritage of a DSD master, when found in hi-res PCM.
-    let mut dsd_heritage: Option<f32> = None;
     match decoded {
         Ok((outcome, packets)) => {
-            // Computed here, not inside `apply_outcome`: that function maps a
-            // finished decode onto the result and has no business opening a
-            // file. This is the only caller that knows the path.
-            //
-            // Two similar names on the next line, deliberately spelled out:
-            // `transcode::detect` is this module's own bridge (decode, then
-            // ask), while `crate::transcode` is the detector crate-module it
-            // bridges to.
-            let transcoded = if selection.enabled(Kind::Authenticity)
-                && !outcome.codec.as_deref().is_some_and(is_lossy_codec)
-            {
-                stage::enter(stage::Stage::TranscodingSearch);
-                Some(transcode::detect(
-                    path,
-                    &crate::transcode::AacParams::default(),
-                    &crate::transcode::Mp3Params::default(),
-                    cancelled,
-                ))
-            } else {
-                None
-            };
-            dsd_heritage = apply_outcome(outcome, &mut result, transcoded, packets);
+            measurements::finish_pcm(path, outcome, packets, &mut result, selection, cancelled);
         }
         Err(e) => result.error = Some(e.to_string()),
     }
@@ -236,9 +222,6 @@ fn analyze_contents(
         result.flac_md5 = flac_md5_status;
     }
 
-    if selection.enabled(Kind::Authenticity) {
-        result.badge = hires_badge(&result, dsd_heritage);
-    }
     result.bitrate_kbps = result
         .bitrate_kbps
         .or_else(|| bitrate_kbps(result.size_bytes, result.duration_secs));

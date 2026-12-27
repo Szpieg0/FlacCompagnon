@@ -20,6 +20,12 @@ The same pass feeds the normal analysis, so MD5 verification does not require a 
 
 A mismatch concerns audio integrity. A file can have `MD5 OK` while its file-byte MD5 or CRC changes after retagging, and a file-byte checksum can match while its embedded FLAC signature is absent. FlacCompagnon exposes file fingerprints separately because the questions differ.
 
+The preview and inspector show a green shield when the MD5 matches, and a red shield for a mismatch or a verification error. The tooltip distinguishes a mismatch from an incomplete check. No shield appears for an absent signature, an unverified signature or a track without an MD5 status.
+
+Re-add the audio files with **FLAC MD5** enabled to verify a signature that a saved report only recorded as present. This also applies to reports created with the CLI's `--no-flac-md5` option.
+
+For FLAC audio stored in Ogg, **Checks** and the PDF use the codec to identify whether the FLAC verification is available.
+
 ## Adding a missing signature
 
 **Tools → Add Missing MD5 Signatures…** re-encodes native FLAC files whose STREAMINFO holds sixteen zero bytes. It operates on selected tracks, or on every unsigned FLAC in the list when there is no selection.

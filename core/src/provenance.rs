@@ -1,5 +1,61 @@
 //! Decoder and measurement generations for reuse, separate from the JSON report schema.
 
+/// First generation that recovers impulses erased by the start of the Hann window.
+pub const SIGNAL_REVISION: u32 = 10;
+
+/// Check reuse when only the generation and channel count are available.
+pub fn signal_is_current(
+    channels: usize,
+    revision: Option<u32>,
+    selection: crate::AnalysisSelection,
+) -> bool {
+    signal_is_current_with_spectrum(channels, revision, selection, None, None)
+}
+
+/// Reuse earlier spectra with a measured rolloff. Before revision 9, also
+/// require a complete window because the shorter windows had different tapers.
+pub fn signal_is_current_with_spectrum(
+    channels: usize,
+    revision: Option<u32>,
+    selection: crate::AnalysisSelection,
+    samples_per_channel: Option<u64>,
+    rolloff_hz: Option<f64>,
+) -> bool {
+    use crate::AnalysisKind;
+    if revision == Some(SIGNAL_REVISION) || !selection.audio() {
+        return true;
+    }
+    let measured_spectrum = rolloff_hz.is_some_and(|hz| hz.is_finite() && hz >= 0.0)
+        && (revision == Some(9)
+            || samples_per_channel
+                .is_some_and(|n| n >= crate::analysis::spectrum::FFT_SIZE as u64));
+    if selection.spectrum() && !measured_spectrum {
+        return false;
+    }
+    if matches!(revision, Some(8 | 9)) {
+        return true;
+    }
+    if revision == Some(7) {
+        return channels > 1 || !selection.enabled(AnalysisKind::Authenticity);
+    }
+    if selection.enabled(AnalysisKind::Authenticity) {
+        return false;
+    }
+    if revision == Some(6) {
+        return true;
+    }
+    if selection.enabled(AnalysisKind::Spectrum) {
+        return false;
+    }
+    let needs_mid_side_energy = channels == 2 && selection.enabled(AnalysisKind::Stereo);
+    match revision {
+        Some(5) => true,
+        Some(4) => !needs_mid_side_energy,
+        Some(3) => !needs_mid_side_energy && !selection.enabled(AnalysisKind::NoiseFloor),
+        _ => false,
+    }
+}
+
 /// First detector revision that checks shaped noise beyond the narrow grid.
 pub const BIT_DEPTH_REVISION: u32 = 2;
 
@@ -11,24 +67,6 @@ pub fn depth_is_current(
     selection: crate::AnalysisSelection,
 ) -> bool {
     declared_bits != Some(24) || !selection.bit_depth() || revision == Some(BIT_DEPTH_REVISION)
-}
-
-/// Transcoding detector that judges a peak against the file's other alignments
-/// and searches both AAC window families. Rows without it used a fixed score
-/// threshold, which flagged some tonal lossless audio and missed KBD-coded AAC.
-pub const TRANSCODE_REVISION: u32 = 2;
-
-/// Older rows remain readable, but their lattice verdict can't answer a fresh
-/// authenticity request. Rows the search never covered (lossy files, high
-/// sample rates) carry no lattice score and have nothing to refresh.
-pub fn transcode_is_current(
-    lattice_searched: bool,
-    revision: Option<u32>,
-    selection: crate::AnalysisSelection,
-) -> bool {
-    !lattice_searched
-        || !selection.enabled(crate::AnalysisKind::Authenticity)
-        || revision == Some(TRANSCODE_REVISION)
 }
 
 /// Revision of the corrected floating-point WavPack scale and ALAC channel order.

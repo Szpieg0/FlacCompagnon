@@ -17,7 +17,7 @@ const actual = await loadSolid(
             loader: "js",
             contents:
               path === "../api"
-                ? "export const relocatePaths = (...args) => globalThis.__reportNative.relocatePaths(...args);"
+                ? "export const relocatePaths = (...args) => globalThis.__reportNative.relocatePaths(...args); export const pickAudioTargets = (...args) => globalThis.__reportNative.pickAudioTargets(...args);"
                 : "export const open = (...args) => globalThis.__reportNative.open(...args);",
           }));
         },
@@ -60,6 +60,7 @@ function fixture(additionalPaths = [], guardTagDraft = (run) => run()) {
       selection: { clearSelection: () => calls.push(["clear"]) },
       toastState: { showToast: (...args) => calls.push(["toast", ...args]) },
       guardTagDraft,
+      guardTagRows: (run) => run(),
     });
   });
   return { actions, calls, replace, dispose, missing, startImport: () => (busy = true) };
@@ -70,7 +71,7 @@ test("a folder picker failure leaves the list intact and tells the user", async 
     open: async () => { throw new Error("picker unavailable"); },
   };
   try {
-    await f.actions.pickFolders();
+    await f.actions.pickFolder();
     assert.deepEqual(f.calls, [["toast", "Unable to open the folder picker. Error: picker unavailable", "error"]]);
   } finally {
     f.dispose();
@@ -85,51 +86,38 @@ test("the open folder picker owns its choice until dismissal and a replacement r
   const f = fixture();
   globalThis.__reportNative = { open: () => dialogs[opened++].promise };
   try {
-    const first = f.actions.pickFolders();
-    const second = f.actions.pickFolders();
+    const first = f.actions.pickFolder();
+    const second = f.actions.pickFolder();
     assert.equal(opened, 1);
-    chosen.resolve("/chosen");
+    chosen.resolve(["/chosen", "/another-folder"]);
     await Promise.all([first, second]);
 
-    const pending = f.actions.pickFolders();
+    const pending = f.actions.pickFolder();
     assert.equal(opened, 2);
     f.replace();
     retired.resolve("/different-report");
     await pending;
-    assert.deepEqual(f.calls, [["analyze", ["/chosen"]]]);
+    assert.deepEqual(f.calls, [["analyze", ["/chosen", "/another-folder"]]]);
   } finally {
     f.dispose();
   }
 });
 
-test("the file picker offers several audio files and the folder picker several folders", async () => {
+test("the shared audio picker sends mixed selections to analysis and ignores cancellation", async () => {
   const f = fixture();
-  const dialogs = [];
-  const answers = [["/a.flac", "/b.wav"], ["/one", "/two"], null, []];
+  const targets = ["/one.flac", "/another-album"];
+  const results = [[], targets];
   globalThis.__reportNative = {
-    open: async (options) => {
-      dialogs.push(options);
-      return answers[dialogs.length - 1];
+    pickAudioTargets: async (analyze) => {
+      assert.equal(analyze, true);
+      return results.shift();
     },
   };
   try {
-    await f.actions.pickFiles();
-    await f.actions.pickFolders();
-    await f.actions.pickFiles();
-    await f.actions.pickFiles();
-    assert.deepEqual(
-      dialogs.slice(0, 2).map(({ directory, multiple }) => ({ directory, multiple })),
-      [
-        { directory: false, multiple: true },
-        { directory: true, multiple: true },
-      ],
-    );
-    assert.ok(dialogs[0].filters[0].extensions.includes("flac"));
-    assert.equal(dialogs[1].filters, undefined);
-    assert.deepEqual(f.calls, [
-      ["analyze", ["/a.flac", "/b.wav"]],
-      ["analyze", ["/one", "/two"]],
-    ]);
+    await f.actions.pickAnalysisTargets();
+    assert.deepEqual(f.calls, []);
+    await f.actions.pickAnalysisTargets();
+    assert.deepEqual(f.calls, [["analyze", targets]]);
   } finally {
     f.dispose();
   }

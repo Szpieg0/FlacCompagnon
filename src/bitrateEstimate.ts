@@ -38,7 +38,10 @@ function untestedReason(f: Track): string {
 /// What to show for a file's estimated bitrate, and why.
 export function bitrateEstimateView(f: Track): BitrateEstimateView {
   const estimate = f.bitrate_estimate;
-  if (!estimate) return { text: "—", tip: "The bitrate of this file is not known.", tone: "muted" };
+  const unavailable: BitrateEstimateView = {
+    text: "—", tip: "No bitrate estimate is available. Run the spectral cutoff check to measure it.", tone: "muted",
+  };
+  if (!estimate || !Number.isFinite(estimate.kbps) || estimate.kbps <= 0) return unavailable;
   const text = fmtBitrate(estimate.kbps);
   switch (estimate.basis) {
     case "consistent":
@@ -57,6 +60,8 @@ export function bitrateEstimateView(f: Track): BitrateEstimateView {
       };
     case "lower":
       return { text: `⚠ ${text}`, tip: lowerTip(f, estimate), tone: "warn" };
+    default:
+      return unavailable;
   }
 }
 

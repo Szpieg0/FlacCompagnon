@@ -17,7 +17,21 @@ pub(crate) fn resolve_report_paths(args: &mut Args) -> Result<(), String> {
         std::path::absolute(path).map_err(|error| format!("{}: {error}", path.display()))
     };
     for target in &mut args.targets {
-        *target = absolute(Path::new(target))?.to_string_lossy().into_owned();
+        let path = absolute(Path::new(target))?;
+        let path = if args.json_layout.is_some() {
+            // Grouping and report placement depend on the directory name.
+            // Resolve aliases before scanning, but keep a named track symlink.
+            if path.is_dir() {
+                path_key(&path)
+            } else if let Some((parent, name)) = path.parent().zip(path.file_name()) {
+                path_key(parent).join(name)
+            } else {
+                path
+            }
+        } else {
+            path
+        };
+        *target = path.to_string_lossy().into_owned();
     }
     args.json = args.json.as_deref().map(absolute).transpose()?;
     Ok(())
@@ -77,14 +91,15 @@ pub(crate) fn matches_requested(file: &FileAnalysis, path: &Path, args: &Args) -
     if !matches(file, path) || !file.decoder_is_current() || !file.covers_selection(selection) {
         return false;
     }
-    if !core::provenance::depth_is_current(file.declared_bits, file.bit_depth_revision, selection) {
-        return false;
-    }
-    if !core::provenance::transcode_is_current(
-        file.lattice_score.is_some(),
-        file.transcode_revision,
-        selection,
-    ) {
+    if !core::provenance::depth_is_current(file.declared_bits, file.bit_depth_revision, selection)
+        || !core::provenance::signal_is_current_with_spectrum(
+            file.channels,
+            file.signal_revision,
+            selection,
+            file.samples_per_channel,
+            file.spectral_rolloff_85_hz,
+        )
+    {
         return false;
     }
     if selection.enabled(core::AnalysisKind::Spectrum)
@@ -94,15 +109,12 @@ pub(crate) fn matches_requested(file: &FileAnalysis, path: &Path, args: &Args) -
     {
         return false;
     }
-    let requires_md5 = args.verify_flac_md5
-        && selection.enabled(core::AnalysisKind::FlacMd5)
-        && (file.flac_md5.is_some()
-            || file.codec.as_deref() == Some("FLAC")
-            || file.format.eq_ignore_ascii_case("flac"));
-    !requires_md5
-        || matches!(
-            file.flac_md5,
-            Some(core::FlacMd5Status::Match | core::FlacMd5Status::NoSignature)
+    !args.verify_flac_md5
+        || !selection.enabled(core::AnalysisKind::FlacMd5)
+        || core::decode::flac_md5::can_reuse_verification(
+            &file.format,
+            file.codec.as_deref(),
+            file.flac_md5.as_ref(),
         )
 }
 

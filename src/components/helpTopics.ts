@@ -21,11 +21,15 @@ export const HELP_TOPICS: HelpTopic[] = [
     entries: [
       {
         term: "Analyze",
-        text: "Drop a folder or audio files on the window, or use Choose folders… or Choose files… on the start screen; both accept several items. The analysis screen shows progress, stages and findings as files finish; the table replaces it at the end. Drop an audio file on Preview one file or click the block to choose it. Spectrograms → Open File Spectrogram… also works from the results table. The viewer shows one file’s Fast spectrogram without analyzing it or adding it to the list, with a kHz scale and optional guides at 16, 20 and 22 kHz.",
+        text: "Drop folders or audio files on the window, or click the analysis block or Add titles… to open the native picker. On macOS the picker accepts files and folders together. On Windows and Linux, choose files in the picker or use File → Analyze Folders… for folders. The analysis screen shows progress, stages and findings as files finish; the table replaces it at the end. Drop an audio file on Preview one file or click the block to choose it. Spectrograms → Open File Spectrogram… also works from the results table. The viewer shows one file’s Fast spectrogram without analyzing it or adding it to the list, with a kHz scale and optional guides at 16, 20 and 22 kHz.",
+      },
+      {
+        term: "Open without analysis",
+        text: "On the start screen, drop files or folders on Open without analysis, or click it to open the native picker. On Windows and Linux, File → Open Folder Without Analysis… opens the folder picker. Click a tag cell again after selecting its track to edit it. Enter or leaving the cell prepares a change and Escape cancels the current edit. Selecting tracks opens the left tag panel. Use Edit selected tags… to reopen a panel you have hidden. Apply prepares only fields you edited. Use a changed cell’s undo button to restore its original value, or Save tags to write all pending changes. Search online… stages tags from MusicBrainz or Discogs. Select one track and choose Spectrogram… to see it in the same viewer as Preview one file.",
       },
       {
         term: "Read the results",
-        text: "See Detections, MD5 and Checks for individual results. Hover a cell for details. Right-click the header to show or hide columns; hold a header and drag it to move it. Drag a row by its handle to reorder the list in manual order. Drag past the window's edge to copy the files to Finder or another app, even with a column sort active.",
+        text: "See Detections, MD5 and Checks for individual results. Hover a cell for details. Right-click the header to show or hide columns. Hold a header and drag it to move it. New lists start grouped by album folder. Click File to cycle through filenames A–Z, filenames Z–A and album order. Use Manual order in the header context menu to restore the manual list. Drag past the window’s edge to copy the files to Finder or another app, even with a column sort active.",
       },
       {
         term: "Dock progress",
@@ -33,7 +37,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       },
       {
         term: "Inspect a track",
-        text: "Select a row to preview its analysis and spectrogram above the table. Double-click it or choose Full analysis to open the inspector. Expand Full analysis results for the report. Use the Inspect panel beside the graph to jump to a finding.",
+        text: "Select a row to preview its analysis and spectrogram above the table. Double-click it or choose Full analysis to open the inspector. Expand Full analysis results to see the report and any skipped checks. Phémios uses the same summary for saved JSON reports. Use the Inspect panel beside the graph to jump to a finding.",
       },
       {
         term: "Playback position",
@@ -41,15 +45,15 @@ export const HELP_TOPICS: HelpTopic[] = [
       },
       {
         term: "Tags",
-        text: "Selecting rows opens the tag panel. Each session starts in View. Switch to Edit in the panel and select Save to write your changes. Drag the panel’s right edge to resize it.",
+        text: "Selecting rows in the analysis results opens the tag panel. Each session starts in View. Switch to Edit in the panel and select Save to write your changes. Drag the panel’s right edge to resize it.",
       },
       {
         term: "Save and export",
-        text: "Save… writes a CSV and a JSON report you can reload later. File › Export writes M3U playlists, CSV or JSON in the table’s order.",
+        text: "Save… writes a CSV and a JSON report you can reload later. File › Export writes M3U playlists, CSV or JSON in the table’s track order. CSV columns are fixed. Skipped checks and incomplete AAC/MP3 searches leave cells empty. A DSD header alone gives Not analyzed. A measured count of zero stays 0. Digital silence leaves the cutoff, rolloff and both decibel peak cells empty.",
       },
       {
         term: "PDF report",
-        text: "Select one or more tracks, then choose Generate PDF from File › Export or the context menu. Each track gets a page with measurements, spectrogram, waveform and loudness. Multiple tracks also get a linked summary.",
+        text: "Select one or more tracks, then choose Generate PDF from File › Export or the context menu. Each track gets a page with measurements, spectrogram, waveform and loudness. Multiple tracks also get a linked summary. Bandwidth for bitrate shows Not checked when the measurement or comparison with the lossy bitrate is unavailable. Clipped samples shows a dash when the check gave no measurement.",
       },
       {
         term: "Tools",
@@ -70,7 +74,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       { term: "To review", text: "Show files with a finding or an analysis error." },
       {
         term: "Checks without results",
-        text: "Show files with a check that was skipped, is not available for the format or gave no result.",
+        text: "Show files with a check that was skipped or gave no result.",
       },
       { term: "Missing files", text: "Show files the app could not find at the listed path." },
       {
@@ -83,11 +87,11 @@ export const HELP_TOPICS: HelpTopic[] = [
       },
       {
         term: "Estimated bit depth",
-        text: "On a 24-bit export, ≈16-bit can indicate a 16-bit grid under shaped dither. Quiet audio can resemble export noise. Keep the original file even when the estimate is lower.",
+        text: "Integer APE and lossless integer WavPack use the same depth and authenticity checks as FLAC. Checks explains when a profile lacks the original integer samples. On a 24-bit export, ≈16-bit can indicate a 16-bit grid under shaped dither. Quiet audio can resemble export noise. Keep the original file even when the estimate is lower.",
       },
       {
         term: "Digital silence",
-        text: "Every sample is zero on every channel for the entire track. Bits shows the declared depth. Real bits shows a dash because the original precision is unknown.",
+        text: "Every sample is zero on every channel for the entire track. Bits shows the declared depth. Real bits shows a dash because the original precision is unknown. The analyzer skips the AAC/MP3 signature search and leaves its score empty.",
       },
       {
         term: "Possible upsampling",
@@ -95,13 +99,14 @@ export const HELP_TOPICS: HelpTopic[] = [
       },
       {
         term: "Bitrate and Est. bitrate",
-        text: "Compare the two numbers. The same one twice means nothing suggests a lower quality. 320 kbps next to ⚠ 128 kbps means the file was probably a 128 kbps track saved again as 320. A greyed number was not tested, for example Opus or mono. Hover Est. bitrate for the reason. It is a reason to listen, not proof.",
+        text: "Both columns start hidden. Right-click a table header to enable them. The app remembers your choices across launches. Both values also appear in Full analysis results → Source & integrity, with Est. bitrate directly below Bitrate. Matching values mean the spectral cutoff gives no indication of a lower bitrate. 320 kbps next to ⚠ 128 kbps means the file was probably a 128 kbps track saved again as 320. A greyed number was not tested, for example Opus or mono. Hover Est. bitrate for the reason. It is a reason to listen, not proof.",
       },
-      { term: "MD5", text: "OK means the decoded FLAC samples match the MD5 stored in the file." },
+      { term: "MD5", text: "OK means the decoded FLAC samples match the MD5 stored in the file. The preview and inspector show a green shield for a match and a red shield for a mismatch or verification error. Hover over the shield for the result. Missing or unverified signatures show no shield. Re-add the audio with FLAC MD5 enabled to verify a signature that a saved report only recorded as present." },
       {
         term: "Signal",
         text: "Enable this optional column to open the inspector on a reported signal event.",
       },
+      { term: "Rename a file", text: "Select one row. The text cursor over the filename indicates that you can click to edit it after a short pause." },
       { term: "Right-click a row", text: "Inspect, play or stop the active track, show in the file browser, copy paths, rename or remove from the list. With several rows selected, The file browser and Copy Paths actions cover the selection." },
     ],
   },
@@ -109,7 +114,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     id: "columns",
     title: "Columns and measurements",
     intro:
-      "Common terms first, then every column the table can show. Hidden ones can be turned on by right-clicking the header row; the CSV report always contains all of them in a fixed order.",
+      "Right-click the header row to show hidden columns. The app remembers your layout and visibility choices. The CSV exports its own fixed set of analysis columns.",
     entries: [
       {
         term: "Lossless and lossy",
@@ -143,6 +148,10 @@ export const HELP_TOPICS: HelpTopic[] = [
         term: "Correlation",
         text: "How alike the left and right channels are, from +1 (the same movement) through 0 (unrelated) to −1 (opposite).",
       },
+      {
+        term: "Mono compatibility",
+        text: "Possible cancellation in mono means parts of the left and right channels may weaken when mixed together. The inspector can locate the passage to audition. If you plan to play the track in mono, listen to it in mono to judge the effect.",
+      },
     ],
   },
   {
@@ -168,6 +177,10 @@ export const HELP_TOPICS: HelpTopic[] = [
         text: "Selecting a row waits for Load spectrogram, which saves decoding while you move through a long list. Full analysis always loads the track.",
       },
       {
+        term: "Saved spectrogram preview",
+        text: "When the preview shows a saved image, use Compute spectrogram in its top-right corner to calculate the preview from the audio.",
+      },
+      {
         term: "Imported reports",
         text: "Preview Loading also applies to reopened reports. Automatic previews wait for the file presence check.",
       },
@@ -177,11 +190,47 @@ export const HELP_TOPICS: HelpTopic[] = [
       },
       {
         term: "Opening a track",
-        text: "The inspector lists each step while it works: fingerprinting the file, decoding (with speed and time left), measuring peaks, loading saved views.",
+        text: "The spectrogram area shows the current step, its progress and the estimated time left when available. The step list, speeds and elapsed time appear below the bar. Open Saved images to load the gallery.",
       },
       {
         term: "Graph tools",
-        text: "Choose Spectrogram or Waveform. Drag to zoom and drag the Overview frame to pan. Marker and Area add notes. Use Clear selection beside Area to discard an unsaved area or restore the view from before a drag zoom. Loop, to the right of the playback slider, repeats the passage. Save view stores a numbered PNG in spectrograms/ beside the audio.",
+        text: "Choose Spectrogram or Waveform. Drag to zoom and drag the Overview frame to pan. Marker and Area add notes. Use Clear selection beside Area to discard an unsaved area or restore the view from before a drag zoom. The timestamp to the right of the playback slider marks the end of the visible passage. Loop follows it and repeats the passage. Save view stores a numbered PNG in spectrograms/ beside the audio. A saved spectrogram also shows the waveform of the same passage.",
+      },
+      {
+        term: "FFT size",
+        text: "Open Settings on the Advanced spectrogram. Choose 256 or 512 samples for short transients, or use a larger size to separate nearby frequencies.",
+      },
+      {
+        term: "Resize the zoomed interval",
+        text: "Drag either edge of the Overview frame to change the visible time range. You can also tab to an edge and use the arrow keys.",
+      },
+      {
+        term: "Waveform levels",
+        text: "Below Waveform, Peak and RMS are in dBFS and Crest factor is in dB. These values follow zoom and pan. Full analysis results → Levels & dynamics shows Track RMS and Crest factor for the entire track. Right-click a table header to show either column. JSON, CSV and each PDF track page include both measurements.",
+      },
+      {
+        term: "File quality, clipping and dynamics",
+        text: "File quality shows the declared resolution, source evidence and the comparison with any quality tag. The other cards explain clipping and available headroom, and describe dynamics using DR and the whole-track crest factor when available. The numbers remain in Levels & dynamics and Full analysis results.",
+      },
+      {
+        term: "Track measurements",
+        text: "Advanced shows the Container, the current encoding, source Nyquist and actual decoded samples per channel. Clipping provides signed PCM min / max and Raw PCM peak in Full analysis results. Global Side/Mid includes a descriptive stereo width guide. Full analysis results also shows the raw Mid and Side energies and the inferred MIME type. Spectral rolloff (85%) shows where cumulative spectral power reaches 85% and appears in CSV, JSON and PDF. Analyze the audio files again to fill measurements missing from older reports.",
+      },
+      {
+        term: "Authenticity and fingerprints",
+        text: "No alerts means the available authenticity checks found no signs of bit-depth upscaling, upsampling or transcoding. Hover over Transcoded to see the MP3 and AAC signatures. Stable AAC evidence repeats after three small shifts and across two more groups. Uncertain keeps the alert. Unverified means the extra check was unavailable. The MP3 check prefers loud passages without full-scale samples because clipping can mask its signature. On a single-channel track, it also checks how much the MP3 alignment stands out. Use the buttons beside File MD5 and File CRC32 under Full analysis results → Source & integrity to copy the complete fingerprints.",
+      },
+      {
+        term: "Channel mode and album loudness",
+        text: "Stereo & signal shows the channel mode and L/R balance. The decoder supplies the channel count. On two-channel tracks, Dual mono means the analysis found nearly identical audio on both channels. Use Measure album under Full analysis results → Additional measurements to measure the open track's album.",
+      },
+      {
+        term: "Noise floor estimate",
+        text: "Advanced estimates the level of quiet passages in dBFS. Cannot estimate means the check ran and found too few eligible windows or quiet levels close to the track's median. Not run or Not measured indicates that the report has no measurement. JSON retains the window counts and levels.",
+      },
+      {
+        term: "Saved images",
+        text: "The preview and inspector show the track’s quality and detection badges. Hover a badge with the help cursor to read its explanation. A PNG matching the track name in spectrograms/ or spectres/ can fill the preview. Advanced opens on the live signal. Open Saved images to browse spectrograms, waveforms and versions with notes. Click a thumbnail to enlarge it. With several images, the viewer shows the current position and total. Use the side buttons or arrow keys to browse adjacent images.",
       },
       {
         term: "Lines",
@@ -194,6 +243,10 @@ export const HELP_TOPICS: HelpTopic[] = [
       {
         term: "PNG spectrograms",
         text: "Spectrograms › Generate Spectrograms writes one PNG per track. Spectrograms › Size sets the PNG size. Color sets the palette for previews, the inspector and PNG exports.",
+      },
+      {
+        term: "Command-line export",
+        text: "Run flaccompagnon track.flac --png track.png --json track.json for a single track or use --spectrograms for an album. The CLI uses the standard blue plot and requires --force to replace existing images.",
       },
     ],
   },

@@ -2,8 +2,12 @@
 // tooltip explaining the reasoning, or both. Grouped here so a row stays
 // readable and each cell's colour rules live next to the text that explains
 // them.
+import { IconButton } from "@phemios/ui";
+import { Copy } from "lucide-solid";
 import type { ClippingInfo, FileAnalysis, FlacMd5Status } from "./../types";
 import { DIGITAL_SILENCE, effectiveDepthLabel } from "../format";
+import { useLanguage } from "../inspection/translation";
+import { CLIP_EVENT_RULE } from "./columnHelp";
 import "./ResultCells.css";
 /// A whole-file fingerprint, shown monospaced so digits line up between rows
 /// — the only way a column of hex is scannable at all.
@@ -12,15 +16,28 @@ import "./ResultCells.css";
 /// a user who turned one on wants the hash, not an abbreviation they then
 /// have to hover to complete. The `title` repeats it anyway, for the case
 /// where the column has been narrowed.
-export function FileHashCell(props: { hash: string | null }) {
+export function FileHashCell(props: {
+  hash: string | null;
+  copy?: { label: string; run: (hash: string) => void };
+}) {
   return (
     <>
       {(() => {
-        const { hash } = props;
+        const { hash, copy } = props;
         if (!hash) return <td class="c-muted">—</td>;
         return (
           <td class="file-hash" title={hash}>
-            {hash}
+            {copy ? (
+              <span class="file-hash-value">
+                <span>{hash}</span>
+                <IconButton
+                  label={copy.label}
+                  size="compact"
+                  icon={<Copy size={13} strokeWidth={1.7} />}
+                  onClick={() => copy.run(hash)}
+                />
+              </span>
+            ) : hash}
           </td>
         );
       })()}
@@ -28,6 +45,7 @@ export function FileHashCell(props: { hash: string | null }) {
   );
 }
 export function Md5Cell(props: { m: FlacMd5Status | null }) {
+  const t = useLanguage();
   return (
     <>
       {(() => {
@@ -35,13 +53,13 @@ export function Md5Cell(props: { m: FlacMd5Status | null }) {
         if (!m) return <td class="c-muted">—</td>;
         switch (m.state) {
           case "Match":
-            return <td class="c-ok">✓ OK</td>;
+            return <td class="c-ok">{t("✓ OK", "✓ Conforme")}</td>;
           case "Mismatch":
-            return <td class="c-bad">✗ Mismatch</td>;
+            return <td class="c-bad">{t("✗ Mismatch", "✗ Différent")}</td>;
           case "NoSignature":
-            return <td class="c-muted">No signature</td>;
+            return <td class="c-muted">{t("No signature", "Signature absente")}</td>;
           case "Present":
-            return <td class="c-warn">Present</td>;
+            return <td class="c-warn">{t("Present", "Présent")}</td>;
           case "Error":
             // Red, not amber. `Error` means the file could not be decoded at all —
             // the decoder gave up part-way, which is how a truncated or corrupted
@@ -51,7 +69,7 @@ export function Md5Cell(props: { m: FlacMd5Status | null }) {
             // damaged.
             return (
               <td class="c-bad has-tip" title={m.detail}>
-                Error
+                {t("Error", "Erreur")}
               </td>
             );
         }
@@ -75,12 +93,14 @@ export function ClippingCell(props: { c: ClippingInfo }) {
         }
         const n = c.clip_events;
         const cls = n >= 1000 ? "c-bad" : n >= 50 ? "c-mid" : "c-warn";
-        const peak = Number.isFinite(c.peak_dbfs) ? c.peak_dbfs.toFixed(1) : "0.0";
-        const title = `${n} clip event${n === 1 ? "" : "s"} (runs of ≥3 consecutive samples at full scale), peak ${peak} dBFS. Indicates a loud/clipped master — independent of whether the file is lossless.`;
+        const peak = Number.isFinite(c.peak_dbfs)
+          ? ` Sample peak ${c.peak_dbfs.toFixed(1)} dBFS.`
+          : "";
+        const title = `${n} clip event${n === 1 ? "" : "s"}.${peak} ${CLIP_EVENT_RULE}`;
         return (
           <td>
             <span class={`${cls} has-tip`} title={title}>
-              {n} events
+              {n} {n === 1 ? "event" : "events"}
             </span>
           </td>
         );

@@ -5,6 +5,15 @@ export interface AlbumLoudness {
   historical: boolean;
 }
 
+export function isHistoricalAlbumEvidence(evidence: unknown): boolean {
+  return (
+    typeof evidence === "object" &&
+    evidence !== null &&
+    "historical" in evidence &&
+    evidence.historical === true
+  );
+}
+
 /** Read the display paths of a complete measurement, including relocated members. */
 export function albumEvidencePaths(value: unknown): string[] | null {
   if (
@@ -29,7 +38,9 @@ export function albumEvidencePaths(value: unknown): string[] | null {
 }
 
 /** Project each saved measurement onto its member rows for display and sorting. */
-export function albumLoudnessByPath(files: FileAnalysis[]): Map<string, AlbumLoudness> {
+export function albumLoudnessByPath(
+  files: readonly Pick<FileAnalysis, "album_loudness">[],
+): Map<string, AlbumLoudness> {
   const values = new Map<string, AlbumLoudness>();
   for (const { album_loudness: evidence } of files) {
     if (typeof evidence !== "object" || evidence === null || !("measurement" in evidence)) continue;
@@ -43,7 +54,7 @@ export function albumLoudnessByPath(files: FileAnalysis[]): Map<string, AlbumLou
     if (typeof lufs !== "number" || !Number.isFinite(lufs)) continue;
     const paths = albumEvidencePaths(evidence);
     if (!paths) continue;
-    const historical = "historical" in evidence && evidence.historical === true;
+    const historical = isHistoricalAlbumEvidence(evidence);
     const level = { lufs, historical };
     for (const path of paths) {
       if (!historical || !values.has(path)) values.set(path, level);

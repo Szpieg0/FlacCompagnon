@@ -15,13 +15,8 @@ import type { AlbumLoudness } from "../albumEvidence";
 // two outside the reorderable system entirely, which is exactly the "can't
 // move Quality/MD5" complaint this shape fixes.
 //
-// Tag-derived columns (Artist, Album, Title, Track, Year, Genre, Encoder)
-// read from the same tags cache the thumbnail column and tag panel already
-// share (`useTagCache`) — no extra fetch, since every visible file's tags
-// are prefetched already (see `useTagPrefetch` in App.tsx). They're also not
-// sortable yet: `tableSort.ts` only ever compares `FileAnalysis` values, and
-// wiring the tags map through the sort path is a bigger change than adding a
-// column — left for later if it turns out to matter in practice.
+// These optional columns show tags from the shared cache. The separate
+// tag-editing table defines its own editable and sortable columns.
 import {
   analysisWasRun,
   fmtBitrate,
@@ -29,10 +24,14 @@ import {
   fmtDuration,
   fmtModified,
   fmtSize,
+  fmtTrackLevel,
   folderName,
+  measuredClipping,
+  measuredDiscontinuity,
   parentDir,
 } from "../format";
 import type { FileAnalysis, TagSet } from "../types";
+import { COLUMN_HELP } from "./columnHelp";
 import { BitrateEstimateCell } from "./BitrateEstimateCell";
 import { DcOffsetCell } from "./DcOffsetCell";
 import { DiscontinuityCell } from "./DiscontinuityCell";
@@ -86,6 +85,8 @@ export type ColumnKey =
   | "fileMd5"
   | "fileCrc32"
   | "dynamics"
+  | "trackRms"
+  | "crestFactor"
   | "loudness"
   | "albumLoudness"
   | "momentary"
@@ -112,9 +113,6 @@ export interface ColumnDef {
   defaultVisible: boolean;
   /// Position a newly introduced column after this neighbour; later user moves persist.
   initialAfter?: ColumnKey;
-  /// A neighbour this column is read against: shown once, along with it, when
-  /// the column is new to an existing install. Later user choices persist.
-  reveals?: ColumnKey;
   /// Quality/MD5 only: an extra, data-driven condition ResultsTable applies
   /// on top of the user's own visibility choice — see the module doc
   /// comment. `undefined` for every other column, which is shown/hidden by
@@ -136,6 +134,25 @@ export interface ColumnDef {
 function tagCell(value: string | null | undefined): JSX.Element {
   return <td class={value ? undefined : "c-muted"}>{value || "—"}</td>;
 }
+function trackLevelColumn(
+  key: "trackRms" | "crestFactor",
+  label: string,
+  initialAfter: ColumnKey,
+): ColumnDef {
+  const field = key === "trackRms" ? "rms_dbfs" : "crest_factor_db";
+  return {
+    key,
+    label,
+    sort: key,
+    defaultVisible: false,
+    initialAfter,
+    render: (file) => {
+      const value = fmtTrackLevel(file, field);
+      return <td class={value === "—" ? "c-muted" : "has-tip"} title={COLUMN_HELP[key]}>{value}</td>;
+    },
+  };
+}
+
 const columns: ColumnDef[] = [
   {
     key: "format",
@@ -194,7 +211,7 @@ const columns: ColumnDef[] = [
     key: "bitrate",
     label: "Bitrate",
     sort: "bitrate",
-    defaultVisible: true,
+    defaultVisible: false,
     render: (f) => (
       <td class={f.bitrate_kbps ? undefined : "c-muted"}>{fmtBitrate(f.bitrate_kbps)}</td>
     ),
@@ -203,10 +220,8 @@ const columns: ColumnDef[] = [
     key: "estBitrate",
     label: "Est. bitrate",
     sort: "estBitrate",
-    defaultVisible: true,
+    defaultVisible: false,
     initialAfter: "bitrate",
-    // Only readable next to the bitrate it questions, which used to start hidden.
-    reveals: "bitrate",
     render: (f) => <BitrateEstimateCell f={f} />,
   },
   {
@@ -318,14 +333,14 @@ const columns: ColumnDef[] = [
     label: "Impulses",
     sort: "clicks",
     defaultVisible: true,
-    render: (f) => <DiscontinuityCell summary={f.discontinuities?.clicks} kind="clicks" />,
+    render: (f) => <DiscontinuityCell summary={measuredDiscontinuity(f, "clicks")} kind="clicks" />,
   },
   {
     key: "dropouts",
     label: "Dropouts",
     sort: "dropouts",
     defaultVisible: true,
-    render: (f) => <DiscontinuityCell summary={f.discontinuities?.dropouts} kind="dropouts" />,
+    render: (f) => <DiscontinuityCell summary={measuredDiscontinuity(f, "dropouts")} kind="dropouts" />,
   },
   {
     key: "clipping",
@@ -390,6 +405,8 @@ const columns: ColumnDef[] = [
     defaultVisible: true,
     render: (f) => <DynamicRangeCell dr={f.dr_db} />,
   },
+  trackLevelColumn("trackRms", "Track RMS", "dynamics"),
+  trackLevelColumn("crestFactor", "Crest factor", "trackRms"),
   {
     key: "artist",
     label: "Artist",
@@ -501,12 +518,12 @@ const measurementNames: Partial<Record<ColumnKey, string>> = {
   clipping: "clipping",
   truePeak: "clipping",
   dynamics: "dynamics",
+  trackRms: "dynamics",
+  crestFactor: "dynamics",
   loudness: "loudness",
   momentary: "loudness",
   shortTerm: "loudness",
   lra: "loudness",
-  clicks: "clicks",
-  dropouts: "dropouts",
   md5: "flac-md5",
   fileMd5: "fingerprints",
   fileCrc32: "fingerprints",
@@ -516,7 +533,8 @@ export const ALL_COLUMNS: ColumnDef[] = columns.map((column) => {
   return {
     ...column,
     render: (file, tag, album, inspect, filterControls) =>
-      analysis && !analysisWasRun(file, analysis) ? (
+      analysis &&
+      (analysis === "clipping" ? !measuredClipping(file) : !analysisWasRun(file, analysis)) ? (
         <td
           class="c-muted"
           title={

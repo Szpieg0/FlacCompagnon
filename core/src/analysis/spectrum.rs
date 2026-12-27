@@ -1,17 +1,142 @@
 //! Spectral helpers: averaging accumulated power into a dB spectrum, detecting
 //! the content cutoff frequency, and measuring how sharp that cutoff is.
 //!
-//! The cutoff is found with an **absolute** threshold relative to the spectral
-//! peak: any frequency whose averaged level rises above `CONTENT_FLOOR_DB` is
-//! considered to carry real content. Genuine lossless audio keeps (often faint)
-//! content up to ~20-22 kHz, so its cutoff lands near Nyquist; a lossy source
-//! stops abruptly at the encoder's low-pass, leaving a dead zone above it.
-//!
-//! A cutoff below Nyquist is only strong evidence of transcoding when it is a
-//! *cliff* — a large drop into a low, flat dead zone. Gradual roll-off (common
-//! in genuine recordings) is reported as merely "suspicious" by the caller.
+//! The cutoff uses a floor relative to the strongest spectral bin. Channel
+//! powers are combined before conversion to dB, preserving opposite polarity.
+//! The band edge can inform a bitrate estimate. The Transcoded verdict
+//! comes from codec quantization evidence, independently of this cutoff.
+//! Keep windowing, power scaling and edge measurements together because
+//! splitting them would hide the common bin and normalization conventions.
 
+use rustfft::{num_complex::Complex, Fft, FftPlanner};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+// Retain the cutoff measurement's ~5.4 Hz resolution at 44.1 kHz.
+pub(crate) const FFT_SIZE: usize = 8192;
+
+/// A single interleaved window and one reusable transform across all channels.
+pub(super) struct SpectrumMeter {
+    channels: usize,
+    fft: Arc<dyn Fft<f32>>,
+    hann: Vec<f32>,
+    samples: Vec<f32>,
+    buffer: Vec<Complex<f32>>,
+    scratch: Vec<Complex<f32>>,
+    power: Vec<f64>,
+    transforms: u64,
+    window_start_power: f64,
+}
+
+impl SpectrumMeter {
+    pub(super) fn new(channels: usize) -> Self {
+        let fft = FftPlanner::new().plan_fft_forward(FFT_SIZE);
+        Self {
+            channels,
+            scratch: vec![Complex::default(); fft.get_inplace_scratch_len()],
+            fft,
+            hann: (0..FFT_SIZE)
+                .map(|n| {
+                    (std::f32::consts::PI * n as f32 / (FFT_SIZE as f32 - 1.0))
+                        .sin()
+                        .powi(2)
+                })
+                .collect(),
+            samples: Vec::with_capacity(FFT_SIZE),
+            buffer: vec![Complex::default(); FFT_SIZE],
+            power: vec![0.0; FFT_SIZE / 2 + 1],
+            transforms: 0,
+            window_start_power: 0.0,
+        }
+    }
+
+    pub(super) fn push_frame(&mut self, samples: &[f32]) {
+        self.samples.extend_from_slice(samples);
+        if self.samples.len() == FFT_SIZE * self.channels {
+            // Hann's first coefficient is zero. Keep the energy it erases
+            // in case no sample elsewhere produces a measurable spectrum.
+            self.window_start_power += self
+                .samples
+                .iter()
+                .take(self.channels)
+                .map(|&sample| f64::from(sample).powi(2))
+                .sum::<f64>();
+            self.process_window();
+        }
+    }
+
+    fn process_window(&mut self) {
+        // Summing samples first would erase any band with opposite polarity.
+        // Pool linear powers before normalization so quiet channels retain
+        // their actual weight relative to the rest of the recording.
+        for channel in 0..self.channels {
+            let input = self.samples.iter().skip(channel).step_by(self.channels);
+            for ((bin, &weight), &sample) in self.buffer.iter_mut().zip(&self.hann).zip(input) {
+                *bin = Complex::new(sample * weight, 0.0);
+            }
+            self.fft
+                .process_with_scratch(&mut self.buffer, &mut self.scratch);
+            for (power, bin) in self.power.iter_mut().zip(&self.buffer) {
+                *power += f64::from(bin.re).powi(2) + f64::from(bin.im).powi(2);
+            }
+            self.transforms += 1;
+        }
+        self.samples.clear();
+    }
+
+    pub(super) fn finish(mut self, sample_rate: u32) -> (Vec<f32>, Option<f64>) {
+        // Preserve the full-window estimator whenever it observed energy.
+        // If only the tail has sound, taper the actual audio *before* padding.
+        // Half-sample offsets keep a single remaining sample observable.
+        if !self.samples.is_empty() && self.power.iter().all(|&p| p == 0.0) {
+            let frames = self.samples.len() / self.channels;
+            for (i, weight) in self.hann.iter_mut().take(frames).enumerate() {
+                *weight = (std::f32::consts::PI * (i as f32 + 0.5) / frames as f32)
+                    .sin()
+                    .powi(2);
+            }
+            self.samples.resize(FFT_SIZE * self.channels, 0.0);
+            self.process_window();
+        }
+        // A lone impulse in a window contributes the same power to every
+        // bin. Recover that response if windowing erased all signal energy.
+        if self.window_start_power > 0.0 && self.power.iter().all(|&p| p == 0.0) {
+            self.power.fill(self.window_start_power);
+        }
+        (
+            average_to_db(&self.power, self.transforms),
+            rolloff_85_hz(&self.power, sample_rate),
+        )
+    }
+}
+
+fn rolloff_85_hz(power: &[f64], sample_rate: u32) -> Option<f64> {
+    let nyquist_bin = power.len().checked_sub(1)?;
+    if nyquist_bin == 0 || sample_rate == 0 {
+        return None;
+    }
+    // Interior bins have a conjugate partner. DC and Nyquist occur only once.
+    let one_sided_power = || {
+        power.iter().enumerate().map(|(bin, &value)| {
+            if bin == 0 || bin == nyquist_bin {
+                value
+            } else {
+                2.0 * value
+            }
+        })
+    };
+    let total: f64 = one_sided_power().sum();
+    if !total.is_finite() || total <= 0.0 {
+        return None;
+    }
+    let threshold = 0.85 * total;
+    let mut cumulative = 0.0;
+    let bin = one_sided_power().position(|power| {
+        cumulative += power;
+        cumulative >= threshold
+    })?;
+    Some(bin as f64 * f64::from(sample_rate) / (2.0 * nyquist_bin as f64))
+}
 
 /// Level, in dB relative to the spectral peak, above which a bin is treated as
 /// carrying real content rather than noise / encoder dead-zone.
@@ -119,7 +244,7 @@ pub fn cutoff_context(
 pub struct BandEdge {
     /// Frequency of the edge, in Hz.
     pub hz: f64,
-    /// Fall in level across the edge, in dB (see [`edge_drop`]).
+    /// Fall in mean spectral level across the edge, in dB.
     pub drop_db: f32,
 }
 

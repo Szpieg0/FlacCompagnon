@@ -30,27 +30,45 @@ fn additional_formats_produce_reimportable_reports_without_external_tools() {
         assert!(file.error.is_none(), "{file:?}");
         let coverage = file.analyses_run.as_ref().unwrap();
         assert!(coverage.iter().any(|a| a == "loudness"));
-        assert!(!coverage.iter().any(|a| a == "authenticity"));
-        assert!(file.real_bit_depth.is_none() && file.flac_md5.is_none() && file.badge.is_none());
+        let integer = file.format != "Musepack";
+        for check in ["authenticity", "bit-depth"] {
+            assert_eq!(coverage.iter().any(|a| a == check), integer);
+        }
+        assert_eq!(file.real_bit_depth, integer.then_some(16));
+        assert!(file.flac_md5.is_none() && file.badge.is_none());
+        if file.format == "APE" {
+            assert!(file.lattice_score.is_some());
+        }
         let roundtrip = Path::new(&file.path);
         assert!(roundtrip.is_file());
     }
 }
 
 #[test]
-fn a_wavpack_file_does_not_claim_its_authenticity_check_was_not_requested() {
-    let track = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../core/tests/fixtures/native-extra")
-        .join("track.wv");
-    let result = Command::new(env!("CARGO_BIN_EXE_flaccompagnon"))
-        .arg("--show-results")
-        .arg(track)
+fn hybrid_wavpack_reuses_current_results_and_keeps_the_unavailable_check_explanation() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../core/tests/fixtures/native-extra/hybrid-lossy.wv");
+    let path = directory.path().join("hybrid-lossy.wv");
+    let report = directory.path().join("report.json");
+    std::fs::copy(source, &path).unwrap();
+    let scan = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_flaccompagnon"));
+        command.arg(&path);
+        command
+    };
+    let complete = scan()
+        .args(["--show-results", "--json"])
+        .arg(&report)
         .output()
         .unwrap();
-    let shown = String::from_utf8_lossy(&result.stdout);
-    assert!(result.status.success(), "{shown}");
-    assert!(shown.contains("checks are unavailable"), "{shown}");
-    assert!(!shown.contains("not requested"), "{shown}");
+    let cached = scan().args(["-a", "authenticity"]).output().unwrap();
+    for (result, reused) in [(complete, false), (cached, true)] {
+        let progress = String::from_utf8_lossy(&result.stderr);
+        assert!(result.status.success(), "{progress}");
+        assert_eq!(progress.contains("Reusing"), reused, "{progress}");
+        assert!(String::from_utf8_lossy(&result.stdout).contains("unavailable"));
+    }
 }
 
 #[test]

@@ -8,20 +8,25 @@
 
 [![Site: GitHub Pages](https://img.shields.io/badge/site-GitHub%20Pages-4b82f0?logo=github&logoColor=white)](https://craft-and-code.github.io/FlacCompagnon/) [![Docs: rustdoc](https://img.shields.io/badge/docs-rustdoc-7b4ff0?logo=rust&logoColor=white)](https://craft-and-code.github.io/FlacCompagnon/doc/) [![Latest release](https://img.shields.io/github/v/release/craft-and-code/FlacCompagnon?label=download&color=3ecf8e&logo=github)](https://github.com/craft-and-code/FlacCompagnon/releases/latest) [![App: MIT](https://img.shields.io/badge/app-MIT-lightgrey)](LICENSE) [![Analysis core: MPL-2.0](https://img.shields.io/badge/analysis%20core-MPL--2.0-orange)](core/LICENSE)
 
-**A cross-platform desktop tool that checks whether your "lossless" audio is actually lossless.**
+**An open-source desktop app for checking lossless audio, inspecting tracks, and managing music files.**
+
+FlacCompagnon brings together everyday tasks you might otherwise use several apps for. Open a single track or a whole folder.
+
+- **Check lossless authenticity.** Look for upscaling, upsampling, or lossy transcoding, as you would with [Lossless Audio Checker (LAC)](https://aes.org/publications/elibrary-page/?id=17972).
+- **Inspect the audio signal.** Explore the waveform and check clipping, crest factor, and loudness. Measure peak and RMS as you would with [Audio Inspector](#project-inspirations).
+- **View and export spectrograms.** Preview a single file for a quick visual check, as with [Spek](https://github.com/alexkay/spek), or export PNGs for a whole album.
+- **Edit tags and cover art.** Update individual tracks or whole selections, with optional MusicBrainz and Discogs lookup. Use **Open without analysis** to go straight to editing.
+
+FlacCompagnon also verifies embedded FLAC checksums, converts audio files, and exports M3U playlists in table order. The [analysis guide](docs/README.md) explains the results, thresholds, and limits.
+
+Built with **Rust** and **Tauri v2**, it compiles to a small native app for **Linux, Windows, and macOS**.
 
 [Press assets and approved logo](press/README.md).
 
 > [!NOTE]
-> **Transcoding detection.** My sincere thanks to Olivier Derrien for agreeing to release his original MATLAB implementation of the transcoding detector as open source: [craft-and-code/lac-transcoded](https://github.com/craft-and-code/lac-transcoded). It has been fully reimplemented in Rust and integrated into FlacCompagnon. Calibration and differences from the reference method are being reviewed with Olivier. A transcoding result is statistical evidence, not proof of a file's origin.
+> **Transcoding detection.** Thanks to Olivier Derrien for sharing his [MATLAB reference implementation](https://github.com/craft-and-code/lac-transcoded). FlacCompagnon independently implements his published method in Rust. The [validation study](docs/transcoding.md#validation-study) compares the original and current detectors with LAC and the research scripts.
 
 > **About this project.** FlacCompagnon was built with an AI assistant, as an experiment: how far can AI-assisted development go on a real, non-trivial piece of software — signal processing, a native desktop app, tests, CI, documentation? It also serves as a working case study on how to use AI effectively: every detection algorithm was validated against independently computed ground truth (reference encoders, real files, bit-exact replicas) before being trusted, and the limitations that remain are documented rather than hidden. The transcoding detection implements the re-quantization method published by Olivier Derrien (JAES 67(3), 2019), who also shared his reference MATLAB implementation for this port; related detection methods are described by Julien Lacroix, Yann Prime, Alexandre Remy and Olivier Derrien (AES 139th Convention, Paper 9416, 2015).
-
-FlacCompagnon is an independent, open-source audio analysis application. Drop a folder **or a single audio file** onto the window and it runs three independent authenticity detections — **Upscaling**, **Upsampling**, and **Transcoding** — verifies **FLAC MD5** signatures, measures spectrum, channel relationships, clipping, true peak, dynamics and loudness, and records suspected impulses and digital dropouts. It can also render a **spectrogram** for each track. The [analysis guide](docs/README.md) documents every result, its thresholds and its limits.
-
-Beyond checking, it also **edits tags and cover art** (single files or whole selections at once, with an optional **MusicBrainz/Discogs** lookup) and **exports M3U playlists** in whatever order you arrange the table.
-
-Built with **Rust** and **Tauri v2**, it compiles to a small native app for **Linux, Windows, and macOS**.
 
 ---
 
@@ -29,13 +34,15 @@ Built with **Rust** and **Tauri v2**, it compiles to a small native app for **Li
 
 ### 1. Authenticity detections
 
-FlacCompagnon runs three **independent** authenticity detections. A track can trigger several findings. **Clean** means the checks found no issues in the signal. **Digital silence** identifies tracks where every sample on every channel is zero. Click a badge in the **Detections** column or the results summary to show only matching tracks. Click it again when it is the only filter to clear it. Hover a row badge for the detection details. Open the funnel to the right of the three selection buttons and use **To review** to find tracks with reported findings or **Checks without results** to see where a check gave no result. Use **Missing files** for tracks the app could not locate. The funnel also lists the individual badges, including **Clean**, **Lossy**, **Bandwidth hint** and **Error**. The table shows tracks that match any selected filter. The funnel counts active filters and **Clear filters** resets them. See the details in **Full analysis** or enable the **Checks** column from the header menu. The **MD5** column shows **✓ OK** when the FLAC checksum matches.
+Use the analysis block on the start screen or **Add titles…** to select audio. On macOS, the native picker accepts files and folders together. On Windows and Linux, the picker opens files and **File → Analyze Folders…** opens folders. You can also drag files or folders onto the window.
 
-| Detection       | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Upscaling**   | Unused integer precision, or a persistent lower-depth quantization grid beneath low-level export noise. Grid-based depths are marked as estimates.                                                                                                                                                                                                                                                                                              |
-| **Upsampling**  | Possible resampling: a high-rate container with limited bandwidth, which is an indicator rather than proof of origin.                                                                                                                                                                                                                                                                                                                           |
-| **Transcoding** | Lossy source re-wrapped as lossless. Detected from the codec's own **quantization lattice**: rounding is irreversible, so a decoded lossy signal still sits exactly where its encoder put it, and re-wrapping it as FLAC preserves that. The match has to stand out at one frame alignment, so tonal audio that rounds well everywhere is not flagged. It remains statistical evidence, not proof. Missing checks are explained in the tooltip. |
+FlacCompagnon runs three **independent** authenticity detections. A track can trigger several findings. **Clean** means the available authenticity checks reported no findings. **Digital silence** identifies tracks where every sample on every channel is zero. On these tracks the analyzer skips the AAC/MP3 signature search and leaves its score empty. Click a badge in the **Detections** column or the results summary to show only matching tracks. Click it again when it is the only filter to clear it. Hover a row badge for the detection details. Open the funnel to the right of the three selection buttons and use **To review** to find tracks with reported findings or **Checks without results** to see where a check gave no result. Use **Missing files** for tracks the app could not locate. The funnel also lists the individual badges, including **Clean**, **Lossy**, **Bandwidth hint** and **Error**. The table shows tracks that match any selected filter. The funnel counts active filters and **Clear filters** resets them. See the details in **Full analysis** or enable the **Checks** column from the header menu. The **MD5** column shows **✓ OK** when the FLAC checksum matches.
+
+| Detection       | Meaning                                                                                                                                                                                                                                                                                                                                                               |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Upscaling**   | Unused integer precision, or a persistent lower-depth quantization grid beneath low-level export noise. Grid-based depths are marked as estimates.                                                                                                                                                                                                                    |
+| **Upsampling**  | Possible resampling: a high-rate container with limited bandwidth, which is an indicator rather than proof of origin.                                                                                                                                                                                                                                                 |
+| **Transcoding** | Lossy source re-wrapped as lossless. Detected from the codec's own **quantization lattice**: rounding is irreversible, so a decoded lossy signal still sits exactly where its encoder put it, and re-wrapping it as FLAC preserves that. The statistical search can produce false positives, including on tonal signals. Missing checks are explained in the tooltip. |
 
 See [Detection algorithms](#detection-algorithms) below for how each works, and its limitations. **Upscaling** measures zero low bits exactly and can estimate a lower-depth grid hidden by small residuals. **Transcoding** is statistical evidence requiring validation, while **Upsampling** remains a spectral heuristic. None of these checks certifies a recording's history.
 
@@ -45,11 +52,11 @@ A **search field** above the table filters which rows are shown — type a forma
 
 **Drag rows out of the window** to hand the files to another app. Inside the table, dragging a row by its handle reorders the list; keep going past the window's edge and the row's file (or the whole selection) becomes an ordinary file drag that Finder, a tag editor or any app accepting files can take. Files are always copied, never moved, and files missing from disk are left out. A column sort still allows file copying outside the window. The native drag comes from CrabNebula's [tauri-plugin-drag](https://github.com/crabnebula-dev/drag-rs).
 
-The **File** column supports Mp3tag/Finder-style inline renaming: click a row to select it, then click its name again (not a double-click) to edit it. Only the file's stem is editable — the extension is fixed and shown next to it as plain text, so a rename can never accidentally turn a `.flac` into a `.mp3` without actually transcoding it. **Enter** renames the file on disk; **Escape**, or clicking anywhere else, discards the edit and leaves the file untouched.
+The **File** column supports Mp3tag/Finder-style inline renaming: select a single row, then hover over its filename to see the text cursor. Click the name to edit it, leaving a short pause after the selection click. Only the file's stem is editable — the extension is fixed and shown next to it as plain text, so a rename can never accidentally turn a `.flac` into a `.mp3` without actually transcoding it. **Enter** renames the file on disk; **Escape**, or clicking anywhere else, discards the edit and leaves the file untouched.
 
 Renaming never replaces an existing destination, including when two requests choose the same name at the same time.
 
-WavPack, Musepack and admitted APE profiles also use the shared native decoder for import, playback, spectrograms and applicable PCM signal measurements. This normalized-PCM adapter exposes the applicable signal measurements. Original integer depth and the dedicated authenticity checks are unavailable. See [shared format support and measurement limits](docs/shared-audio.md#imported-additional-formats-and-applicable-analyses).
+**APE and lossless WavPack with integer PCM** use the same effective depth, upscaling, upsampling and MP3/AAC source checks as FLAC, with the same sample-rate limits. Floating-point profiles, hybrid WavPack base streams and Musepack support signal measurements and spectrograms. [Supported profiles and limits](docs/shared-audio.md#imported-additional-formats-and-applicable-analyses)
 
 SACD `.iso` input represents the complete preferred programme, stereo where available. Native DST and SACD reuse the same shared decoder for analysis and PNG generation; source files remain unchanged. Checked per-track waveform and spectral APIs are also available to library consumers. Speex remains withdrawn from the selected shared reader.
 
@@ -63,7 +70,7 @@ These answer a different question from the **MD5** column described next. This o
 
 Every FLAC file stores an MD5 hash of its decoded audio in the STREAMINFO block. FlacCompagnon reads it natively (no external `flac` binary required) and, by fully decoding the file, recomputes the hash to confirm the audio is intact — the same integrity check as `flac -t`.
 
-The **MD5** column only appears when the analysis actually includes FLAC files, and reports one of:
+The preview and inspector show a green shield before the track badges when the FLAC MD5 matches. A red shield indicates a mismatch or a verification error. Hover over it for the result. A missing or unverified signature shows no shield. The **MD5** column only appears when the analysis actually includes FLAC files, and reports one of:
 
 - **OK** — signature present and the audio matches it.
 - **Mismatch** — signature present but the audio does **not** match (corruption or a non-conforming encoder).
@@ -81,26 +88,50 @@ On macOS, the bar inside the Dock icon follows the progress shown in the analysi
 
 In **Full analysis → Advanced**, use **Lines** to show or hide the 16, 20 and 22 kHz reference lines on the live spectrogram.
 
-Open **Full analysis results** to expand the report. Use the **Inspect** panel beside the graph to jump to a finding. **Loop** sits to the right of the playback slider. Use **Clear selection** beside **Area** to discard an unsaved area or undo a zoom made by dragging on the graph.
+In the spectrogram’s **Settings**, choose an **FFT size** of **256** or **512** to inspect short transients. Larger windows separate nearby frequencies more clearly.
+
+Use **Saved images** in **Advanced** to view the track’s saved spectra and waveforms, including annotated versions. **Save view** adds the waveform of the same passage to a saved spectrogram. The compact preview can display an existing spectrogram from `spectrograms/` or `spectres/`. Use **Compute spectrogram** in the top-right corner of the saved image to calculate the live preview from the audio.
+
+Open **Full analysis results** to expand the report. Use the **Inspect** panel beside the graph to jump to a finding. The readout to the right of the playback slider shows the end of the visible interval, followed by **Loop**. Use **Clear selection** beside **Area** to discard an unsaved area or undo a zoom made by dragging on the graph.
+
+While the spectrogram opens, its panel shows the current step, progress and an estimate of the time remaining when available. The step list and speeds appear below the bar.
+
+Phémios uses the same analysis summary for imported JSON reports and results saved by Aède. Skipped checks remain distinct from checks that returned no findings.
+
+The inspector groups its summary by source and spectrum, levels and dynamics, and stereo and signal. In **Full analysis results → Source & integrity**, copy the complete **File MD5** and **File CRC32** using the buttons beside their values.
+
+Above the measurements, the inspector groups file quality, clipping and dynamic range into three cards. They show the declared resolution and source evidence, explain the available headroom and describe the track’s dynamics in plain language. The exact peak, DR and crest factor values remain in the report.
+
+**Stereo & signal** also shows the channel mode and left/right balance. Use **Measure album** under **Additional measurements** to calculate album loudness for the open track's album.
+
+The **Waveform** readout shows the sample peak, RMS level and crest factor for the visible interval. All three follow zoom and pan.
+
+Drag the centre of the **Overview** frame to move along the track. Drag either edge to adjust the visible interval while keeping the opposite edge fixed.
 
 Choose **Spectrograms → Generate Spectrograms** to render a lossless PNG per track entirely in Rust. **Spectrograms → Size** offers a **1200 × 627** standard plot (default) or **1800 × 940**; margins hold the time/frequency axes, level color bar, title/artist, audio properties and FlacCompagnon signature. **Spectrograms → Color** sets the palette for previews, the inspector and PNG exports. **Blue** is the default. The app remembers your choice across restarts. Images are written atomically in `spectrograms/` beside the audio. The reusable `flaccompagnon-spectrogram` crate owns computation and rendering; there is no Python, system-font or FFmpeg renderer. Admitted DSF/DFF, DST and SACD ISO programmes use the shared native wideband decoder. Optional FFmpeg remains only for existing out-of-profile uncompressed DSD. See the [spectrogram guide](docs/spectrograms.md) and [reusable crate API](spectrogram/README.md).
 
 To look at one file without analyzing it, drop an audio file on **Preview one file**, click the block to choose a file, or use **Spectrograms → Open File Spectrogram…**. This opens that file's Fast spectrogram alone, like a standalone spectrum viewer: no checks, no verdict, and the file is not added to the list.
 
+Choose **Open without analysis** on the start screen to work on tags or conversion. Drop files or folders on the block, or click it to open the native picker. On macOS, the picker accepts files and folders together. On Windows and Linux, use **File → Open Folder Without Analysis…** to pick a folder. The table shows the standard tags in the same order as the tag panel, followed by any extended tags found and the full file paths. Click a header to sort, and right-click it to show or hide columns. Clicking outside an edited cell or pressing **Enter** prepares the tag change. **Escape** cancels the current edit. Changed cells show an undo button, and **Save tags** writes the pending edits to disk. Selecting tracks opens the left tag panel. Use **Edit selected tags…** to reopen a panel you have hidden. **Apply** prepares only the fields you edited there. Select one file and choose **Spectrogram…** to open its preview. **Search online…** stages MusicBrainz or Discogs results for the selected tracks. To convert or compress the tracks, choose **Convert files…**, then **Add N selected**.
+
 ### 5. Audio quality, channel and restoration checks
 
-- **Spectral cutoff** — measures the highest frequency with appreciable averaged spectral content, plus the sharpness of the transition and the level above it. It is descriptive information, not a transcoding verdict.
+- **Spectral cutoff** — measures the highest frequency with appreciable averaged spectral content, plus the sharpness of the transition and the level above it. The [cutoff measurement](docs/spectral-cutoff.md) combines channel powers so that opposite polarity cannot erase content. When no complete 8192-sample window contains spectral energy, the analyzer tapers the available audio before zero-padding. This keeps short sounds after a silent intro measurable.
+- **Spectral rolloff (85%)** — the frequency that contains 85% of measured spectral power at or below it. The Advanced inspector shows it alongside the cutoff and global stereo correlation and labels the detected container as **Container**. See [the rolloff calculation](docs/spectral-cutoff.md#spectral-rolloff-85).
+- **Decoded PCM and stereo** — Advanced shows the exact decoded sample count per channel, signed PCM min/max and broadband Side/Mid in dB with a width guide. Full analysis results also shows the raw PCM peak and the Mid and Side energies. CSV and JSON retain these measurements. The spectral rolloff is also in PDF. [PCM range](docs/clipping.md#pcm-sample-range) · [Global Side/Mid](docs/stereo-balance.md#full-band-side-mid)
+- **Noise floor estimate** — measures quiet passages in the decoded track and reports an estimate when their level is clearly below the median. CSV includes the estimate and JSON also includes window coverage and levels. [Noise-floor method and report fields](docs/noise-floor.md)
 - **Channel relationship** — flags exact or near dual-mono as **Fake stereo**; reports whole-track L/R correlation and a likely polarity inversion at correlation ≤ −0.95; reports unweighted RMS balance (`L +x.x dB`, `R +x.x dB`, or a silent channel); and measures high-frequency Side/Mid width as **HF Stereo**. This experimental cue measures 6–20 kHz (limited by Nyquist) against 1.5–5 kHz. Persistent narrowing can result from intensity stereo, but does not identify a codec or prove a defect. These measurements are available for two-channel material and describe the signal; they do not determine artistic intent.
 - **Local and frequency-band phase** — reports minimum short-window L/R correlation in **Local phase** and across four frequency bands in **Band phase**. Hover for aggregate correlations, minimum locations, eligible coverage and opposed-window shares. These measurements reveal opposition hidden by a positive whole-track average. See [local phase](docs/local-phase.md) for the method and reproducible test audio.
-- **Clipping** — counts full-scale sample runs (each _event_ = ≥3 consecutive samples at the normalized full-scale threshold) and reports the sample peak in dBFS. It is independent of whether the file is lossless.
+- **Clipping** — counts each run of at least three consecutive samples on one channel whose absolute amplitude reaches 0.9997 or more. Sample peak is capped at 0 dBFS. Raw PCM peak retains floating-point levels above full scale. It is independent of whether the file is lossless.
 - **DC offset** — measures the whole-file mean independently on each decoded channel. **DC (%)** shows the largest absolute mean as a percentage of full scale, with signed channel values on hover. Silence measures zero; short excerpts and incomplete low-frequency cycles can have a nonzero mean. See [DC offset](docs/dc-offset.md) for interpretation and test fixtures.
 - **True peak** — reports the inter-sample peak in dBTP through 4× oversampling with a 48-tap polyphase FIR. A file can have clean stored samples yet reconstruct above 0 dBTP.
+- **Track RMS and Crest factor** — [whole-track levels](docs/dynamic-range.md) use all channels and include quiet passages and silence. Find them in **Full analysis results → Levels & dynamics**, two optional table columns, CSV, JSON and each PDF track page. Zoom and pan affect only the Waveform readout.
 - **Dynamics (DR)** — estimates peak level against the RMS of the loudest 20% of sustained blocks. It describes crest factor in loud passages and is independent of losslessness.
 - **Compare two tracks** — view their analysis measurements side by side and check whether their decoded audio matches. See [Compare two tracks](docs/user-guide.md#compare-two-tracks).
 - **Integrated loudness and LRA** — reports EBU R128-style integrated loudness in LUFS and loudness range in LU for valid mono or stereo streams. Silence, very short files and unsupported layouts have no reading.
 - **Momentary and short-term loudness** — **LUFS-M max** and **LUFS-S max**, immediately after LUFS, show the loudest complete 400 ms and 3-second windows. Hover for their locations. Both reuse K-weighted power without gating and check every decoded frame. See [momentary loudness](docs/momentary-loudness.md) and [short-term loudness](docs/short-term-loudness.md) for calculations and test audio.
-- **Impulses and dropouts** — counts conservative candidates for short click-like pulses and exact-zero gaps, with channel, timestamp and duration available on hover. These results point to places to audition; they are not corruption verdicts.
-- **Bitrate and Est. bitrate** — two neighbouring columns, filled for every analyzed file whose bitrate is known. **Bitrate** is the average of the audio, without tags or cover art. **Est. bitrate** is what the audio is worth: the same number when nothing contradicts the file, a lower one marked ⚠ when it was probably made from a lower-quality MP3 or AAC. See [Estimated bitrate](docs/spectral-cutoff.md#estimated-bitrate).
+- **Impulses and dropouts** — counts candidates for short click-like pulses and exact-zero gaps, with channel, timestamp and duration available on hover. Unavailable counts appear as dashes and sort last. Use the locations to audition the recording.
+- **Bitrate and Est. bitrate** — optional columns placed side by side, hidden by default. Enable them from a table header's context menu. FlacCompagnon remembers their visibility across launches. In **Full analysis results → Source & integrity**, **Est. bitrate** appears directly below **Bitrate**. [Estimated bitrate](docs/spectral-cutoff.md#estimated-bitrate)
 - **File size** — read straight from the filesystem by the Rust core, never derived from bitrate × duration, so it matches what your file manager reports for the same file. Displayed with **decimal** units (1 kB = 1000 bytes, as macOS Finder and most Linux file managers do); hovering the cell shows the exact byte count. Note that Windows Explorer labels _binary_ units "KB"/"MB", so it will show a slightly smaller number for the same file.
 
 See the [analysis guide](docs/README.md) for one page per measurement, including formulas, thresholds, limitations, automated checks and manual fixtures.
@@ -109,15 +140,17 @@ See the [analysis guide](docs/README.md) for one page per measurement, including
 
 Analysis never writes anything by itself. When you want to keep the results, click **Save…** and pick a name and location — nothing is dropped into your music folders unless you ask for it. One dialog pick writes **two files, same stem, same folder**:
 
-- a spreadsheet-friendly **`.csv`** — status, authenticity findings, lattice score, cutoff, bit depth, channel relationship, local and band phase evidence, HF Stereo, DC offset, clipping, true peak, LUFS, momentary/short-term maxima and their locations, LRA, dynamics, balance, suspected impulses/dropouts and their retained locations, FLAC MD5, codec, bitrate, modification time, the two file fingerprints, and the estimated bitrate with what it rests on. The size is a raw byte count, so a spreadsheet can sum and sort it;
+- a spreadsheet-friendly **`.csv`** — status, authenticity findings, lattice score, cutoff, bit depth, channel relationship, local and band phase evidence, HF Stereo, DC offset, clipping, true peak, LUFS, momentary/short-term maxima and their locations, LRA, dynamics, whole-track RMS and crest factor, balance, suspected impulses/dropouts and their retained locations, FLAC MD5, codec, bitrate, modification time, the two file fingerprints, and the estimated bitrate with what it rests on. The size is a raw byte count, so a spreadsheet can sum and sort it;
 - a **`.json`** that round-trips the _entire_ analysis — every field, including the nested per-detection detail — so it can be reloaded later.
 
 **Both files follow the table's row order**, including a manual drag-reorder. Beyond that the two behave differently on purpose:
 
-|         | rows         | columns                                                                                                                                                                                                   |
-| ------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.csv`  | as displayed | **fixed order, always complete** — hiding or reordering columns on screen does not change the file. Tag columns (Artist, Album, …) are not exported: they come from the tag panel, not from the analysis. |
-| `.json` | as displayed | every analysis field, always. A hidden column's value is still in there.                                                                                                                                  |
+|         | rows         | columns                                                                                                                                                                                         |
+| ------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.csv`  | as displayed | **fixed column order** — hiding or reordering columns on screen does not change the file. Tag columns (Artist, Album, …) are not exported: they come from the tag panel, not from the analysis. |
+| `.json` | as displayed | every analysis field, always. A hidden column's value is still in there.                                                                                                                        |
+
+CSV keeps the same columns for partial and complete checks. A skipped check or a decode failure leaves the corresponding detection flags, clipping results and event counts empty. A completed AAC/MP3 search without a finding exports `transcoding=false`. When the search gives no result, both the flag and score stay empty. A DSD track checked only at the header exports `Not analyzed` with empty detection flags. Measured counts of zero stay `0`. On digital silence, the cutoff, rolloff and peak levels in decibels are empty. The measured raw PCM peak is `0`.
 
 The JSON's completeness is not a formatting preference — it is what reloading depends on. A saved analysis that dropped whatever happened to be hidden at save time would lose data rather than merely look different.
 
@@ -129,14 +162,18 @@ Select one or more tracks, then choose **Generate PDF…** from **File → Expor
 
 Tracks follow the table's order. The tables use the analysis already in the list; the charts are measured from the audio files, which are only read. If a file is missing, has changed since analysis or cannot be decoded, its page keeps the tables and says why the charts are missing. Everything happens on your computer. The bundled font covers Latin, Greek and Cyrillic; other scripts in a file name appear as empty boxes.
 
+The PDF shows **Not checked** for **Bandwidth for bitrate** when there is no usable bandwidth measurement or the lossy bitrate comparison is unavailable.
+
+When clipping could not be measured, the app and its PDF show a dash. The CLI reports that the clipping check is unavailable. The PDF displays a measured count of zero as `0`.
+
 ### 7. Tag editing
 
-Selecting rows opens a **tag panel** on the left — the one place in the app that can write to your audio files, and only when you click **Save** in that panel.
+In the analysis results, selecting rows opens the **tag panel** on the left. **Save** writes those tag edits to the selected files.
 
 - **The usual fields**, Mp3tag-style: title, artist, album, album artist, composer, year, genre, track and disc numbers (with totals), comment, and a compilation flag.
 - **Batch editing**: select several tracks and every field shows either the shared value or a **“multiple values”** badge. Only the fields you actually touch are written — the others are left exactly as they are on each file, so editing the album of 12 tracks never flattens their differing titles.
 - **Renumbering**: select two or more tracks and click the renumber icon to the right of the funnel to set Track to 1–N and Track Total to N across the selection, in the order shown in the table (not the order you clicked them in) — a confirmation dialog spells out exactly what will change before anything is written.
-- **Cover art**, shown edge-to-edge at its own aspect ratio with a banner below carrying its dimensions/format/size and a **role picker** (_Front cover_, _Back cover_, _Artist_, …) — pick a different role to relabel the artwork without touching the image itself. When the selection holds several different covers, chevrons (and a 3 s auto-advance) cycle through them and the role picker is disabled (relabeling only makes sense when every selected file shares the exact same image). **Drop an image file onto the artwork** to replace the cover — as _Front cover_ — on every selected track. The extract button writes every distinct cover in the selection next to the audio as a plain image file — `cover.<ext>` for the first, `cover-2.<ext>`, `cover-3.<ext>`, … for the rest, so a selection with several genuinely different covers gets all of them instead of one overwriting the last.
+- **Cover art**, shown edge-to-edge at its own aspect ratio with a banner below carrying its dimensions/format/size and a **role picker** (_Front cover_, _Back cover_, _Artist_, …) — pick a different role to relabel the artwork without touching the image itself. When the selection holds several different covers, chevrons (and a 3 s auto-advance) cycle through them and the role picker is disabled (relabeling only makes sense when every selected file shares the exact same image). **Drop an image file onto the artwork** to replace the cover — as _Front cover_ — on every selected track. The extract button writes every distinct cover in the selected tracks’ common folder as a plain image file — `cover.<ext>` for the first, `cover-2.<ext>`, `cover-3.<ext>`, … for the rest, so a selection with several genuinely different covers gets all of them instead of one overwriting the last.
 - **Extended tags**: everything else present in the file (ISRC, BPM, ReplayGain, label, …) opens in its own pop-in, merged across the selection with the same "multiple values" handling. Click a row twice to edit its value; a grouped +/− adds a tag from a curated list of common fields for the file's format (lofty, the tagging library, can only write a known tag key, not an arbitrary custom one) or removes the selected row. Nothing is written until you press the pop-in's own **OK**, which only stages the change into the panel — the outer **Save** is still the one thing that ever reaches disk.
 - **Search online** looks the release up on **MusicBrainz** and, optionally, **Discogs**, and pre-fills the panel from the result — see below.
 
@@ -177,7 +214,7 @@ The output controls include the shared Aède equalizer: load the current profile
 
 The same editor previews local AutoEq parametric text with its global preamp and optional measurement attribution. Imported controls remain identifiable after edits and preset export/import. Points support frequency/gain dragging, keyboard arrows, Shift for finer steps and Alt+Up/Down for parametric Q; Escape cancels a drag. Preview leaves playback unchanged until Apply. A loaded convolution requires explicit consent before combining corrections.
 
-Full analyses retain whole-album loudness evidence in JSON reports and an optional `album_integrated_lufs` CSV column. Album-normalized preview first reuses an exact current report match, then uses the shared Aède meter if evidence is missing or stale. Select all album tracks before Play: the frozen queue defines the programme, and one common gain preserves relative track levels.
+Full analyses retain whole-album loudness evidence in JSON reports and place the measured value in the `album_integrated_lufs` CSV column. The cell stays empty when no measurement is available. Album-normalized preview first reuses an exact current report match, then uses the shared Aède meter if evidence is missing or stale. Select all album tracks before Play: the frozen queue defines the programme, and one common gain preserves relative track levels.
 
 Pressing the footer's Play button decides what to play next from the selection **at that moment**:
 
@@ -269,28 +306,32 @@ flowchart LR
     online -.->|staged into the fields,<br/>you still press Save| tags
 ```
 
-<sub>Analysis only ever reads your audio. The CSV/JSON report, the spectrogram PNGs and the M3U playlist are written only when you ask, and never inside your audio files. The tag panel and <b>Tools → Add Missing MD5 Signatures…</b> are the only paths that write to a track, and only on an explicit <b>Save</b> or confirmation — the audio stream itself is never re-encoded. <b>Search online</b> and <b>Check for Updates</b> are the only features that touch the network, and only on an explicit click (or at startup, if you tick that box).</sub>
+<sub>Analysis only ever reads your audio. The CSV/JSON report, the spectrogram PNGs and the M3U playlist are written only when you ask, and never inside your audio files. Tag editing and <b>Tools → Add Missing MD5 Signatures…</b> write to a track on an explicit save or confirmation. Tag edits preserve the audio stream. <b>Search online</b> and <b>Check for Updates</b> are the only features that touch the network, and only on an explicit click (or at startup, if you tick that box).</sub>
 
-The project is a Cargo workspace with four crates:
+The Cargo workspace contains five crates.
 
 - **`core/`** — the reusable Rust analysis engine and the CSV/JSON report format, with no Tauri dependency.
 - **`spectrogram/`** — reusable streaming STFT and lossless PNG rendering (MPL-2.0), shared with Aède.
-- **`services/`** — tag editing, conversion, playlists, and file relocation used by the desktop app.
-- **`cli/`** — the standalone `flaccompagnon` command.
+- **`services/`** — shared spectrogram export, plus tag editing, conversion, playlists, PDF reports and file relocation for the desktop app.
+- **`cli/`** — the standalone `flaccompagnon` command for audio analysis, PNG spectrograms and JSON reports.
 - **`src-tauri/`** — the Tauri desktop app that wraps the engine and services.
 
 ### Command line and Aède
 
-The command accepts files, folders, or a mix of both. It prints results in the terminal; `--json` writes the same complete, re-importable JSON format as the desktop app:
+The command accepts files, folders or a mix of both. Use `--show-results` to print the measurements. The `--json` option writes the same complete, re-importable report as the desktop app.
 
 ```bash
 cargo run --release -p flaccompagnon-cli -- ~/Music/Album --json ~/Music/Album/FlacCompagnon.json
 cargo run --release -p flaccompagnon-cli -- track.flac --analysis loudness --analysis phase
+cargo run --release -p flaccompagnon-cli -- track.flac --png track.png --json track.json
+cargo run --release -p flaccompagnon-cli -- ~/Music/Album --spectrograms --json-layout album
 ```
 
-If an explicitly named file or folder is missing or inaccessible, the CLI prints its path on stderr and exits with status 1 after processing the available inputs. A JSON report may still be written from the available files.
+Use `--png PATH.png` for one audio file or `--spectrograms` for one image per track in the same `spectrograms/` folders as the app. Image export alone skips analysis. Add `--json`, `--json-layout`, `--show-results` or `--analysis` to run checks as well. Existing PNGs require `--force`. See the [CLI guide](docs/cli.md).
 
-The installed executable is named `flaccompagnon`. `--analysis` runs only the selected measurements and their necessary dependencies when no JSON output is requested. Combine names with commas or repeat the option. Without `--analysis`, the engine runs every analysis. JSON exports always contain every measurement; combining `--analysis` with `--json` or `--json-layout` is rejected before scanning. Use `--show-results` to display the complete analysis while exporting JSON. The standalone `-a flac-md5` check uses the shared Rust verifier for native and Ogg FLAC. Use `flaccompagnon --help` for the available names and scan options.
+If an explicitly named path is missing, inaccessible or an unsupported file, the CLI prints its path on stderr and exits with status 1 after processing the available inputs. A JSON report may still be written from the available files.
+
+The installed executable is named `flaccompagnon`. `--analysis` runs only the selected measurements and their necessary dependencies when no JSON output is requested. Combine names with commas or repeat the option. A scan without `--analysis` runs every check unless only images are requested. JSON exports always contain every measurement; combining `--analysis` with `--json` or `--json-layout` is rejected before scanning. Use `--show-results` to display the complete analysis while exporting JSON. The standalone `-a flac-md5` check uses the shared Rust verifier for native and Ogg FLAC. Use `flaccompagnon --help` for the available names and scan options.
 
 [Aède](https://craft-and-code.github.io/aede/) uses this Rust engine directly through `flaccompagnon-core`. Its `aede analyze` command can save one FlacCompagnon report per album in album or artist folders, according to the chosen `--json-layout` option. Aède stores the measurements with their FlacCompagnon source attribution; it can also import an existing report with `aede import`.
 
@@ -306,24 +347,41 @@ In the [bit-depth validation study](docs/upscaling.md#validation-study), FlacCom
 
 **Upsampling (bandwidth heuristic).** Above 48 kHz, the detector [averages FFT power separately for each channel](docs/upsampling.md) over up to 240 positions across the track. It looks for a sharp drop followed by a quiet upper band and checks that the drop persists over time. If a prominent harmonic or a very low noise floor obscures the result on one channel, the detector compares the shape of the drop across channels. A borderline residual also requires a flat, steady noise floor at the same absolute level across channels. For a possible doubling of the sample rate, it can distinguish a weak mirrored copy of the bass from independent ultrasonic noise by tracking phase. Local MDCT measurements can also identify conversions affected by clipping. Every active channel needs at least three supporting windows and 70% agreement. A native recording with a steep low-pass filter can still trigger “Possible upsampling”, and ultrasonic noise can obscure a real conversion. The [validation study](docs/upsampling.md#validation-study) compares the detector with Lossless Audio Checker 2.0.5 on 84 recordings, 420 known conversions and synthetic controls.
 
-**Transcoding (lossy source).** A port of Olivier Derrien's method (JAES 67(3), 2019 — see [references](#references)), reimplemented in Rust from the papers and from the author's own MATLAB, which he shared for this purpose.
+**Transcoding (lossy source).** FlacCompagnon implements Olivier Derrien’s published requantization method in Rust and checks its behavior against the author’s MATLAB reference. See the [references](#references).
 
 The idea in one sentence: a lossy encoder quantizes its transform coefficients onto a lattice, and decoding to PCM does not move them off it. So the detector reproduces the codec's analysis chain, scales each scalefactor band by a candidate scalefactor, rounds, and measures how far the coefficients had to move. The statistical model assumes uniform rounding error on genuine lossless audio (an assumption that can fail on tonal or near-silent signals); on a transcode it collapses toward zero, because the values were already on the grid.
 
 Two codecs are searched, and both must be, because they look in different transforms — a file the AAC sweep calls clean can still be an MP3 transcode:
 
-- **AAC** — MDCT straight onto the PCM, 2048-sample long windows and 256-sample short ones, four window shapes in both window families (sine and Kaiser-Bessel-derived, which FFmpeg's encoder uses), all **1024** sample alignments. Only the encoder's exact alignment makes the coefficients snap back onto the lattice; one sample off and the effect is gone.
+- **AAC** — MDCT straight onto the PCM, 2048-sample long windows and 256-sample short ones, four window shapes, all **1024** sample alignments. Only the encoder's exact alignment makes the coefficients snap back onto the lattice; one sample off and the effect is gone.
 - **MP3** — the hybrid filterbank: a 512-tap polyphase bank into 32 subbands, an 18-point MDCT per subband, then the alias-reduction butterflies. **576** alignments, one granule.
 
-Each codec keeps its own parameters (scalefactor bias, δ range) as the standards and the author's tuning define them; they are not interchangeable. The score is the fraction of (band, scalefactor) trials whose rounding error fell below its statistical threshold, pooled across selected frames after choosing each frame's best window shape, then maximised over alignments. The verdict comes from its **contrast**: how far the best alignment rises above the median of all the others, in units of their spread. A codec grid exists at one alignment only, while tonal or near-silent lossless audio scores high at every alignment, so each file provides its own reference. It runs at 32/44.1/48 kHz, the rates the scalefactor band tables cover.
+The stereo search compares independent groups of passages. MP3 prefers energetic windows without full-scale samples. When AAC is already flagged, a late MP3 match needs agreement between later peaks and all twelve left, right and Mid measurements at the same position. AAC can retry at **one eighth amplitude** on an analysis copy. It checks a detected position after three small shifts and on two extra groups.
 
-> [!WARNING] **Calibration is preliminary.** Both codecs use 64 frames × 32 scalefactors and flag a contrast of 8 or more. That value was set on synthesizer pads, synthetic signals and their lossy versions, not on a broad music library ([measurements](docs/transcoding.md#calibration)). High-bitrate transcodes of dark, tonal material can stay below it. A detector that lacks its full frame count abstains. Neither the score nor the contrast is proof of provenance.
+For single-channel MP3 candidates, the detector reuses the alignment scores to check whether the peak stands out from the rest of the sweep. This reduces weak MP3 signatures on some tonal recordings. [MP3 alignment contrast](docs/transcoding.md#alignment-contrast-for-single-channel-mp3)
 
-The score is exported in the CSV as `lattice_score`; the Detection column's tooltip shows the score and the contrast. A high score with a low contrast is typical of tonal lossless audio. An empty value means the search did not complete — which is not the same as a low score — and the tooltip gives the reason (untabulated sample rate, file too short, decode failure, cancelled).
+Hover over **Transcoded** for the signatures and the AAC stability indicator. **Uncertain** keeps the finding visible. **Unverified** means the extra check lacked independent material or the input was mono. Both signatures can appear together. The badge alone cannot establish the original codec. See [Transcoding detection](docs/transcoding.md).
+
+Each codec keeps its own parameters (scalefactor bias, δ range, significance threshold) as the standards and the author's tuning define them; they are not interchangeable. The score is the fraction of (band, scalefactor) trials whose rounding error fell below its statistical threshold, pooled across selected frames after choosing each frame's best window shape, then maximised over alignments and tested channel modes (L/R/M/S). It runs at 32/44.1/48 kHz, the rates the scalefactor band tables cover.
+
+> [!WARNING] **Calibration is preliminary.** AAC uses 64 frames × 64 scalefactors and λ = 0.0125; MP3 uses 8 × 8 and the provisional λ = 0.031. Each group uses the same frames across channel modes. A high score can fail the agreement or contrast checks. A detector that lacks its full frame count abstains rather than reusing its threshold on fewer observations. Trials that round every coefficient to zero can guide alignment but do not vote for a positive score. A pure lossless 24-bit sine can still cross the AAC threshold. The score is not proof of provenance.
+
+The [751-WAV comparison](docs/transcoding.md#validation-study) found the following results. Codec identification credits the known last codec even when both signatures appear.
+
+| Detector                       | Known conversions flagged | Correct codec included | Witnesses flagged |
+| ------------------------------ | ------------------------: | ---------------------: | ----------------: |
+| FlacCompagnon, initial         |          536/572 (93.71%) |                493/572 |            41/179 |
+| **FlacCompagnon, current**     |      **551/572 (96.33%)** |            **550/572** |        **21/179** |
+| Derrien’s scripts under Octave |          505/572 (88.29%) |                424/572 |            33/179 |
+| LAC 2.0.5                      |          217/572 (37.94%) |                      — |             6/179 |
+
+The recent transcoding work took **about 14 hours** of development and validation, including the follow-up on mono MP3. On the timed 32 WAVs, LAC’s overall scan took **27.06 s**, the FlacCompagnon prototype with AAC confidence took **204.85 s**, and the accelerated Octave scripts took **279.02 s**. In the separate paired run, AAC arithmetic optimization reduced FlacCompagnon’s time from **207.30 s to 177.28 s** with identical output. The [protocol and per-file data](docs/research/transcoding/comparison/README.md) identify what each run measured. LAC exposes a single overall verdict, and the musical witnesses have unknown production histories.
+
+The CSV adds `transcode_signatures` and `aac_confidence` after the existing columns. The score is exported as `lattice_score`, and shown in the Detection column's tooltip. An empty value means the search was skipped or did not complete. Common reasons include digital silence, an unsupported sample rate, a short file or a decoding error.
 
 The spectral cut-off is still **measured and displayed**, but no longer produces a verdict. A sharp drop below Nyquist is consistent with a lossy low-pass, and equally consistent with an acoustic master, a 1960s tape or a deliberately filtered signal; no threshold separates them. It is information, not an accusation.
 
-**Estimated bitrate.** **Est. bitrate** sits next to **Bitrate** for every file, so a fake shows as two different numbers:
+**Estimated bitrate.** Enable **Est. bitrate** next to **Bitrate** to compare the audio bitrate with the estimate inferred from the spectral cutoff.
 
 | File                             | Bitrate  | Est. bitrate         |
 | -------------------------------- | -------- | -------------------- |
@@ -416,7 +474,7 @@ See the [contribution guide](CONTRIBUTING.md) for project conventions and when t
 
 Four GitHub Actions workflows are included:
 
-- **CI** (`.github/workflows/ci.yml`) runs on every push and pull request: it tests the entire Rust workspace, type-checks and bundles the frontend, and compiles all four crates on Linux. A separate Windows job checks the whole workspace, including tests and platform-specific audio and credential-store dependencies. The badges at the top of this README reflect its status.
+- **CI** (`.github/workflows/ci.yml`) runs on every push and pull request: it tests the entire Rust workspace, type-checks and bundles the frontend, and compiles the workspace on Linux. A separate Windows job checks the whole workspace, including tests and platform-specific audio and credential-store dependencies. The badges at the top of this README reflect its status.
 - **Docs** (`.github/workflows/docs.yml`) and **Site** (`.github/workflows/site.yml`) publish, respectively, the rustdoc API reference and the static landing page to the `gh-pages` branch (see [Documentation](#documentation-rustdoc) below for the one-time Pages setup).
 - **Release** (`.github/workflows/release.yml`) builds desktop installers and standalone CLI archives for **macOS (Apple Silicon), Windows and Linux**. Use **Run workflow** to check the installers and archives before tagging. These builds are available as Actions artifacts.
 
@@ -444,17 +502,11 @@ The CLI archives are named `FlacCompagnon-CLI_<version>_<platform>.tar.gz` (or `
 
 The macOS `.app.tar.gz` is the same application as the `.dmg`, just archived. The release workflow builds with `tauri-action`, renames each artifact with its platform label, then uploads the set as a **draft** release.
 
-### Installing on macOS (unsigned build)
+### Installing on macOS
 
-These builds are **not signed with an Apple Developer ID** (that needs a paid, $99/year Apple Developer account and notarization). macOS therefore quarantines the downloaded app and Gatekeeper reports that FlacCompagnon _"is damaged and can't be opened"_ or that the developer _"cannot be verified"_ — offering only to move it to the Trash. This is expected, not a corrupt download.
+Open the DMG and drag **FlacCompagnon.app** to **Applications**. Since the app uses ad hoc signing, macOS may ask you to approve it the first time you open it. If macOS says it cannot verify the app, dismiss the alert and open **System Settings → Privacy & Security**. Under **Security**, choose **Open Anyway** when macOS offers it. [Apple's instructions](https://support.apple.com/en-us/102445)
 
-To run it: drag **FlacCompagnon.app** into `/Applications`, then clear the quarantine flag once:
-
-```bash
-xattr -dr com.apple.quarantine /Applications/FlacCompagnon.app
-```
-
-Alternatively, right-click the app → **Open** → **Open**, or approve it under **System Settings → Privacy & Security**. To remove the warning entirely, the app would need to be code-signed and notarized with an Apple Developer ID.
+The release workflow signs the complete app before creating the disk image, then mounts the final DMG read-only and verifies the app's signature before uploading it.
 
 ## Testing
 
@@ -478,7 +530,7 @@ The transcoding detectors are the hardest part to reason about from a test suite
 cargo run --release -p flaccompagnon-core --example probe -- "/path/to/track.flac"
 ```
 
-It reports the likelihood, its contrast, the winning sample alignment and the verdict for **both** the AAC and MP3 sweeps, plus per-channel MP3 scores. Use it when the app's Detection column says something surprising — it runs the same detector code, so it separates "the algorithm is wrong" from "the app I am running was built before the algorithm changed". `--release` matters: a debug build takes minutes.
+It reports the likelihood, the winning sample alignment and the verdict for **both** the AAC and MP3 sweeps, plus per-channel MP3 scores. Use it when the app's Detection column says something surprising — it runs the same detector code, so it separates "the algorithm is wrong" from "the app I am running was built before the algorithm changed". `--release` matters: a debug build takes minutes.
 
 The **network is never touched by the test suite**: lookup tests exercise pure validation and bounded-buffer handling without contacting providers. Dependency audits are separate commands and need network access.
 
@@ -512,6 +564,8 @@ The [0.9.6 measurement audit](docs/release-0.9.6-analysis-audit.md) records the 
 
 The website's **Docs** entry opens the [user guide](https://craft-and-code.github.io/FlacCompagnon/docs/en/user-guide.html), also available [in French](https://craft-and-code.github.io/FlacCompagnon/docs/fr/user-guide.html). Each analysis has a plain-language introduction, an illustrative diagram and an expandable technical section with methods, limits and verification examples. The [CLI guide](https://craft-and-code.github.io/FlacCompagnon/docs/en/cli.html) covers installation, options, JSON reports and Aède integration. Rustdoc remains the separate API reference, linked throughout the guide.
 
+The [web report reader](https://craft-and-code.github.io/FlacCompagnon/en/report.html) shows the track's quality and detection badges and its FLAC MD5 shield from the JSON report. **Full analysis results → Source & integrity** provides the stored verification result and copy controls for the file fingerprints.
+
 The whole `core` crate is documented with Rust doc comments (crate-, module- and function-level), so you can browse the full API — every analysis routine, its inputs and its heuristics — as a generated HTML site. Build it locally with:
 
 ```bash
@@ -536,7 +590,7 @@ Technical English articles remain in `docs/`; French articles live in `docs/fr/`
 
 ## Output layout
 
-Analysis alone writes **nothing**. The only files FlacCompagnon creates are the spectrogram PNGs (_Spectrograms → Generate Spectrograms_), the CSV + JSON report pair (_Save…_), a PDF report (_Generate PDF_), and an M3U playlist (_Export playlist…_) — each written only where you point it. For a dropped folder:
+Analysis alone writes **nothing**. The CLI writes PNGs and JSON reports only on request. The desktop export options include the spectrogram PNGs (_Spectrograms → Generate Spectrograms_), the CSV + JSON report pair (_Save…_), a PDF report (_Generate PDF_), and an M3U playlist (_Export playlist…_) — each written only where you point it. For a dropped folder:
 
 ```
 My Album/
@@ -564,7 +618,7 @@ The **conversion panel** (see [above](#10-conversion)) is a separate case: it al
 
 ### Network use & privacy
 
-FlacCompagnon works **fully offline**. Two features make network requests, each only when you ask. The first is the tag panel's **Search online** button, and only on that click:
+FlacCompagnon works **fully offline**. Two features make network requests, each only when you ask. The first is **Search online**, available in the tag panel or in the toolbar of the list opened without analysis:
 
 - Requests go to **MusicBrainz**, the **Cover Art Archive**, and — only if you configured a token — **Discogs**, plus HTTPS image hosts referenced by those providers, including redirected artwork hosts.
 - What is sent is the **search text** (artist/album, or a release ID already in your tags). **No audio, no file paths and no file contents** leave the machine. Discogs requests also send your personal access token to authenticate your account.
@@ -580,9 +634,10 @@ Lookup requests carry a descriptive `User-Agent`, time out after 20 s and remain
 ## Limitations & notes
 
 - **Upsampling** remains a heuristic and can misfire on unusual material; a spectrogram cannot prove the original sample rate. **Transcoding** is a statistical test with known tonal false positives and a provisional calibration. **Upscaling** measures unused integer bits exactly; its additional grid estimate can miss processed sources or flag deliberately grid-like material.
-- **AAC and MP3 transcode detection use separate codec-lattice searches** at their supported rates. Their calibration is preliminary; the synthetic, pad and encoder tests do not establish recall or false-positive rates for a real music library. See [the method and its limits](docs/transcoding.md).
-- Integer bit-depth analysis preserves decoded PCM through 32 bits without a float round-trip. Floating-point sources have no integer precision verdict.
-- FLAC files are decoded **once**: a fused pass feeds the analysis and hashes the MD5 from the same raw integer samples (bit-identical to `flac -t`), so MD5 verification adds only a negligible hashing cost on top of the analysis.
+- **AAC and MP3 transcode detection use separate codec-lattice searches** at their supported rates. Their calibration is preliminary; the synthetic and encoder regression suites do not establish recall or false-positive rates for a real music library. See [the method and its limits](docs/transcoding.md).
+- Integer bit-depth analysis preserves every decoded bit through 32 bits. Floating-point sources have no integer precision verdict.
+- FLAC streaming measurements and MD5 verification share the same decoded samples. The AAC/MP3 signature search can require a second decode at supported rates. The analyzer skips this step when every sample is zero.
+- Some AAC-in-M4A exports lack timing information the decoder can use unambiguously. See [the supported timing profile](docs/shared-audio.md) for examples. This limitation affects direct decoding of those files.
 - The desktop analyzes files **in parallel** with one worker per CPU core minus one, capped by the batch size. The standalone CLI and `core::analyze_folder` process files sequentially. Runtime scaling depends on the detection workload, storage and available memory.
 - **Extended tags only offer a curated list of fields to add**, not a free-text custom key. lofty (the tagging library) can only write one of its own known tag keys, not an arbitrary made-up frame the way some tools' TXXX editors can, so a free-text field would silently do nothing for a name it doesn't recognize.
 - **The online lookup matches by text, not by audio.** It uses an existing MusicBrainz ID when the files carry one, otherwise the tags, otherwise a guess from the file name. It does **not** fingerprint the audio, so a badly-named, untagged file may need the query typed by hand.
@@ -609,6 +664,9 @@ On the tagging side: **AcoustID/Chromaprint audio fingerprinting** so a track ca
 
 ### Project inspirations
 
+- Reviewing **Audio Inspector** prompted us to add whole-track RMS and crest factor to reports and revisit how spectral cutoff handles out-of-phase channels. It also inspired exporting a PNG spectrogram and a JSON report in one CLI command. FlacCompagnon implements these features with its own Rust analysis, renderer, and report format. [Audio Inspector (MIT)](https://github.com/rpmn0ise/audio-inspector)
+- **Spek** inspired the compact single-file spectrogram layout and the idea of building the spectrogram during decoding in a single pass. FlacCompagnon implements both in its own code. [Spek (GPL-3.0)](https://github.com/alexkay/spek)
+- The **SoniqTools Audio Quality Analyzer** inspired the plain-language explanations for clipping and dynamics. FlacCompagnon generates these summaries from its own track measurements. [SoniqTools analyzer](https://soniqtools.com/analyzer/) · [Terms of use](https://soniqtools.com/terms)
 - **Fakin' The Funk?** inspired showing an estimated bitrate next to the bitrate of every file. FlacCompagnon uses its own method, reference encodes, and thresholds. [Fakin' The Funk? (proprietary)](https://fakinthefunk.net/en/)
 
 ## License

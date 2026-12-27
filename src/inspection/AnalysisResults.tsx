@@ -1,76 +1,19 @@
 import { createMemo, For, Show, type JSX } from "solid-js";
-import { ChevronRight, CircleCheck, TriangleAlert, CircleHelp } from "lucide-solid";
-import { analysisWasRun, DIGITAL_SILENCE, effectiveDepthLabel, fmtBitrate } from "../format";
+import { ChevronRight, CircleCheck, TriangleAlert, CircleHelp, Info } from "lucide-solid";
+import { DIGITAL_SILENCE } from "../format";
 import type { TagSet } from "../types";
-import { bitrateEstimateView } from "../bitrateEstimate";
 import { fileWarnings, missingChecks, signalFindings, signalLabel, trackNotes, trackWarnings } from "./coverage";
 import type { Track } from "./evidence";
-import { SourceQuality } from "./SourceQuality";
+import { AnalysisMetrics } from "./AnalysisMetrics";
+import { TrackSummary } from "./TrackSummary";
 import { useLanguage } from "./translation";
 import "./AnalysisResults.css";
-
-function measurement(value: unknown, unit = "", digits = 1) {
-  return typeof value === "number" && Number.isFinite(value) ? value.toFixed(digits) + unit : "—";
-}
-
-export function AnalysisMetrics(props: { track: Track; compact?: boolean }) {
-  const t = useLanguage(),
-    f = props.track;
-  const checked = (name: string) => !f.error && analysisWasRun(f, name);
-  const source = () => {
-    if (!checked("authenticity")) return "—";
-    switch (f.detections?.summary) {
-      case "Clean": return t("No flags", "Sans alerte");
-      case DIGITAL_SILENCE: return t(DIGITAL_SILENCE, "Silence numérique");
-      case "Flagged": return t("Flagged", "À vérifier");
-      default: return "—";
-    }
-  };
-  const metrics = [
-    [t("Source", "Source"), source()],
-    [
-      t("Effective depth", "Précision réelle"),
-      checked("bit-depth") ? effectiveDepthLabel(f, " bits") : "—",
-    ],
-    [
-      t("Cutoff", "Coupure"),
-      measurement(
-        !checked("spectrum") || f.cutoff_hz == null ? null : f.cutoff_hz / 1000,
-        " kHz",
-        2,
-      ),
-    ],
-    [t("Dynamics", "Dynamique"), measurement(checked("dynamics") && f.dr_db, " dB")],
-    [t("Loudness", "Sonie"), measurement(checked("loudness") && f.integrated_lufs, " LUFS")],
-    [
-      t("True peak", "Crête vraie"),
-      measurement(checked("clipping") && f.clipping?.true_peak_dbtp, " dBTP", 2),
-    ],
-    [
-      t("Clip events", "Écrêtages"),
-      measurement(checked("clipping") && f.clipping?.clip_events, "", 0),
-    ],
-    // Last, so the compact view's slice of four stays the same.
-    [t("Bitrate", "Débit"), fmtBitrate(f.bitrate_kbps ?? null)],
-    [t("Est. bitrate", "Débit estimé"), checked("spectrum") ? bitrateEstimateView(f).text : "—"],
-  ];
-  return (
-    <dl class="inspect-metrics">
-      <For each={props.compact ? metrics.slice(2, 6) : metrics}>
-        {([name, value]) => (
-          <div>
-            <dt>{name}</dt>
-            <dd>{value}</dd>
-          </div>
-        )}
-      </For>
-    </dl>
-  );
-}
 
 export function AnalysisResults(props: {
   track: Track;
   tags?: TagSet | null;
+  reportOpen?: boolean;
+  onReportToggle?: (open: boolean) => void;
   children?: JSX.Element;
 }) {
   const t = useLanguage();
@@ -123,10 +66,19 @@ export function AnalysisResults(props: {
             </Show>
           </div>
         </Show>
-        <SourceQuality track={props.track} tags={props.tags} />
+        <TrackSummary track={props.track} tags={props.tags ?? null} />
       </Show>
       <AnalysisMetrics track={props.track} />
-      <details class="inspect-report">
+      <details
+        class="inspect-report"
+        open={props.reportOpen}
+        onToggle={(event) => {
+          const details = event.currentTarget;
+          if (!props.onReportToggle || details.open === props.reportOpen) return;
+          props.onReportToggle(details.open);
+          if (props.reportOpen !== undefined) details.open = props.reportOpen;
+        }}
+      >
         <summary>
           <ChevronRight
             class="inspect-report-chevron"
@@ -201,11 +153,14 @@ export function AnalysisOverview(props: { track: Track }) {
       class="inspect-analysis"
       data-warning={warnings().length > 0}
       data-incomplete={missing().length > 0}
+      data-notes={notes().length > 0}
     >
       {warnings().length ? (
         <TriangleAlert size={32} />
       ) : missing().length ? (
         <CircleHelp size={32} />
+      ) : notes().length ? (
+        <Info size={32} />
       ) : (
         <CircleCheck size={32} />
       )}

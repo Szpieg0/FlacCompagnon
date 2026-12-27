@@ -10,6 +10,8 @@ export interface MenuActions {
   exportJson: () => void;
   exportPdf: () => void;
   openReport: () => void;
+  openAudioFolder?: () => void;
+  analyzeFolders?: () => void;
   openFileSpectrogram: () => void;
   generateSpectrograms: () => void;
   measureAlbumLoudness: () => void;
@@ -57,6 +59,12 @@ export function dispatchMenuAction(action: string, actions: MenuActions, enabled
       break;
     case "open_report":
       actions.openReport();
+      break;
+    case "open_audio_folder":
+      actions.openAudioFolder?.();
+      break;
+    case "analyze_folders":
+      actions.analyzeFolders?.();
       break;
     case "open_file_spectrogram":
       actions.openFileSpectrogram();

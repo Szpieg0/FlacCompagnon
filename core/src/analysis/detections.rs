@@ -1,7 +1,7 @@
 //! Authenticity detections: three independent tests, each a plain yes/no.
 //!
-//! * **Upscaling**   — a low-resolution signal (≤16-bit) stored at a higher bit
-//!   depth. Detected from the effective vs. declared bit depth.
+//! * **Upscaling**   — fewer effective bits than declared, from exact unused
+//!   bits or a persistent lower-depth grid with bounded residuals.
 //! * **Upsampling**  — a low-rate signal placed in a higher-sample-rate
 //!   container, inferred from limited bandwidth. This is a heuristic, not
 //!   proof that the sample rate was changed.
@@ -47,6 +47,9 @@ pub struct Detections {
     /// `true` when a lossy codec's quantization lattice was found in the
     /// audio. Decided by [`crate::transcode`], not measured here.
     pub transcoding: bool,
+    /// Available for positive searches from the multi-passage detector.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcode_signatures: Option<crate::transcode::Signatures>,
     /// The decoded codec is inherently lossy. Independent of authenticity findings.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lossy: bool,
@@ -68,7 +71,7 @@ impl Detections {
     pub(crate) fn digital_silence() -> Self {
         Self {
             summary: Self::DIGITAL_SILENCE.into(),
-            detail: "All samples are zero on every channel. Effective bit depth is unknown.".into(),
+            detail: "All samples are zero on every channel. Effective bit depth is unknown. The AAC/MP3 signature search does not apply to silence.".into(),
             ..Self::not_analyzed()
         }
     }
@@ -84,6 +87,7 @@ impl Detections {
             upscaling,
             upsampling,
             transcoding,
+            transcode_signatures: None,
             lossy: false,
             detail,
             summary: if upscaling || upsampling || transcoding {
@@ -102,6 +106,7 @@ impl Detections {
             upscaling: false,
             upsampling: false,
             transcoding: false,
+            transcode_signatures: None,
             lossy: false,
             detail: "Not yet analyzed.".to_string(),
             summary: "Not analyzed".to_string(),
@@ -215,9 +220,8 @@ pub fn classify(
     }
     if transcoding {
         reasons.push(format!(
-            "Transcoding: statistical evidence of a codec quantization lattice at one frame alignment (score {:.4}, contrast {:.1}); neither figure is a probability or proof of origin",
-            transcode.as_ref().map_or(0.0, |e| e.likelihood),
-            transcode.as_ref().map_or(0.0, |e| e.contrast)
+            "Transcoding: statistical evidence of a codec quantization lattice (score {:.4}); this score is not a probability or proof of origin",
+            transcode.as_ref().map(|e| e.likelihood).unwrap_or(0.0)
         ));
     }
 
@@ -230,8 +234,8 @@ pub fn classify(
     let lattice = match (&transcode, applies) {
         _ if transcoding => String::new(),
         (Ok(e), true) => format!(
-            " No significant codec lattice evidence (score {:.4}, contrast {:.1}).",
-            e.likelihood, e.contrast
+            " No significant codec lattice evidence (score {:.4}).",
+            e.likelihood
         ),
         (_, false) => format!(
             " Lattice search not applicable at {:.1} kHz; a lossy source cannot be ruled out.",

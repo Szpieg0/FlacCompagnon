@@ -4,13 +4,20 @@ import { loadSolid } from "./solid-build.mjs";
 import { JSDOM } from "jsdom";
 import { loadTypeScript } from "./load-typescript.mjs";
 
-const { pan, windowAt, position, frequency, timeAt, timeFraction, visibleEvent } = await loadTypeScript(
+const { pan, resizeSpan, windowAt, position, frequency, timeAt, timeFraction, visibleEvent } = await loadTypeScript(
   new URL("../src/inspection/geometry.ts", import.meta.url),
 );
 
-const { sourceQuality, compareQualityTags } = await loadSolid(
-  'export { sourceQuality, compareQualityTags } from "./src/inspection/qualityEvidence.ts";',
+const { audioEncoding, sourceQuality, compareQualityTags } = await loadSolid(
+  'export { audioEncoding, sourceQuality, compareQualityTags } from "./src/inspection/qualityEvidence.ts";',
 );
+
+test("the inspector labels WavPack lossless only with integer source evidence", () => {
+  const file = { format: "WavPack", codec: "WavPack", declared_bits: 24 };
+  assert.equal(audioEncoding(file), "lossless");
+  assert.equal(audioEncoding({ ...file, declared_bits: null }), undefined);
+  assert.equal(audioEncoding({ ...file, error: "CRC" }), undefined);
+});
 
 test("the quality summary distinguishes CD, Hi-Res, lossy codecs and flagged conversions", () => {
   const cd = {
@@ -59,6 +66,17 @@ test("an off-centre grab keeps the original zoom and anchor, even after reaching
   assert.deepEqual(windowAt(100, 20, 100), move(150));
 });
 
+test("resizing either edge keeps the other fixed within the track and minimum zoom", () => {
+  const view = { start: 20, end: 40 };
+  assert.deepEqual(resizeSpan(view, "start", -50, 100), { start: 0, end: 40 });
+  assert.deepEqual(resizeSpan(view, "end", 90, 100), { start: 20, end: 100 });
+  assert.deepEqual(resizeSpan(view, "start", 50, 100), { start: 39.996, end: 40 });
+  assert.deepEqual(resizeSpan(view, "end", -50, 100), { start: 20, end: 20.004 });
+  const short = { start: 0, end: 0.001 };
+  assert.deepEqual(resizeSpan(short, "end", -1, 0.001), short);
+  const saved = { start: 99.999, end: 100 };
+  assert.deepEqual(resizeSpan(saved, "end", 1, 100), saved);
+});
 test("a marker stays at its frequency when switching scales and zoom", () => {
   for (const log of [true, false]) {
     const band = { low: 0, high: 22050 };
@@ -80,7 +98,7 @@ const { spectrum, locate, envelope } = await loadTypeScript(
   new URL("../src/inspection/signal.ts", import.meta.url),
 );
 test("window normalization preserves a known sinusoid and antiphase stereo power at all FFT sizes", () => {
-  for (const fft of [1024, 4096, 8192, 16384]) {
+  for (const fft of [256, 512, 1024, 2048, 4096, 8192, 16384]) {
     const left = Float32Array.from(
       { length: fft },
       (_, i) => 0.5 * Math.sin((2 * Math.PI * 121 * i) / fft),
@@ -168,11 +186,16 @@ test("PNG metadata links an editable view to the exact audio and rejects invalid
   const version = await lib.readVersion(await encode(snapshot), source);
   assert.deepEqual(version.view, snapshot);
   assert.match(name, /fft4096_hann.*clipping.*echo_v01.png/);
+  for (const fft of [256, 512]) {
+    const view = { ...snapshot, options: { ...snapshot.options, fft } };
+    assert.deepEqual((await lib.readVersion(await encode(view), source)).view, view);
+  }
   assert.equal(
     await lib.readVersion(await encode(snapshot), { ...source, digest: "different" }),
     undefined,
   );
   for (const corrupt of [
+    { options: { ...lib.defaults, fft: 384 } },
     { options: { ...lib.defaults, fft: 2 ** 30 } },
     { notes: [{ ...snapshot.notes[0], waveY: -1 }] },
     { span: { start: 0, end: 8 } },
@@ -236,8 +259,8 @@ test("the overview separates playhead taps from dragging and keyboard panning", 
     "dom",
   );
   const { dispose, span, cursor, move } = mount(document.getElementById("root"));
-  const button = document.querySelector("button"),
-    track = button.parentElement;
+  const track = document.querySelector(".inspect-track");
+  const button = track.querySelector(".inspect-window-pan");
   track.getBoundingClientRect = () => ({ left: 10, width: 100 });
   let captured;
   track.setPointerCapture = (id) => {
@@ -246,7 +269,7 @@ test("the overview separates playhead taps from dragging and keyboard panning", 
   const pointer = (type, x) => {
     const event = new window.Event(type, { bubbles: true });
     Object.assign(event, { isPrimary: true, pointerId: 6, button: 0, clientX: x + 10 });
-    button.dispatchEvent(event);
+    track.dispatchEvent(event);
   };
   pointer("pointerdown", 36);
   assert.equal(captured, 6);
@@ -488,51 +511,128 @@ test("starting inspection playback at a chart cue opens at that time and tracks 
   }
 });
 
+test("Checks distinguishes unavailable integer evidence from disabled checks", async () => {
+  const { missingChecks } = await loadSolid('export { missingChecks } from "./src/inspection/coverage";');
+  for (const format of ["APE", "WavPack", "Musepack"]) {
+    const file = { format, codec: format, declared_bits: null, analyses_run: ["spectrum"] };
+    const missing = missingChecks(file, (en) => en);
+    const unavailable = missing.filter((item) => item.kind === "unavailable");
+    assert.deepEqual(unavailable.map((item) => item.label), [
+      "Upscaling, upsampling, transcoding", "Real bit depth",
+    ]);
+    assert.match(unavailable[0].detail, /original integer samples/);
+    assert.match(missingChecks(file, (_, fr) => fr)[0].detail, /Indisponible/);
+    if (format === "Musepack") continue;
+    for (const profile of [{ declared_bits: 24 }, { codec: null }]) {
+      const partial = missingChecks({ ...file, ...profile }, (en) => en);
+      assert.ok(partial.every((item) => item.kind === "skipped"));
+    }
+  }
+});
+
 test("a partial analysis names the checks that gave no result", async () => {
-  const { missingChecks } = await loadSolid(`export { missingChecks } from "./src/inspection/coverage";`);
+  const { missingChecks, CHECK_GROUPS } = await loadSolid(`
+    export { missingChecks } from "./src/inspection/coverage";
+    export { CHECK_GROUPS } from "./src/preferences/checkCatalog";
+  `);
   const t = (english) => english;
   const clean = {
     file_name: "a.flac", format: "FLAC", sample_rate: 44100,
-    detections: { summary: "Clean" }, lattice_score: 0.001, clipping: { clipped: false },
+    detections: { summary: "Clean" }, lattice_score: 0.001, clipping: { clipped: false, peak: 0.5 },
     flac_md5: { state: "Match" },
   };
   assert.deepEqual(missingChecks(clean, t), []);
+  const silence = { ...clean, detections: { summary: "Digital silence" }, lattice_score: null };
+  assert.deepEqual(missingChecks(silence, t), []);
+  assert.deepEqual(missingChecks({ ...silence, sample_rate: 96000 }, t), []);
   const hiRes = missingChecks({ ...clean, sample_rate: 96000, lattice_score: null }, t);
   assert.equal(hiRes.length, 1);
   assert.equal(hiRes[0].kind, "unsupported-rate");
   assert.match(hiRes[0].detail, /96 kHz/);
+  const dsd = {
+    ...clean, format: "DSD64", sample_rate: 2822400, lattice_score: null,
+    badge: "DSD64",
+  };
+  assert.deepEqual(missingChecks(dsd, t), []);
+  const headerOnly = missingChecks({
+    ...dsd, badge: "DSD64 (unverified)",
+    detections: { summary: "Not analyzed", detail: "Content analysis is unavailable for this source profile." },
+  }, t);
+  assert.equal(headerOnly[0].label, "DSD content");
+  assert.equal(headerOnly[0].kind, "unavailable");
+  assert.match(headerOnly[0].detail, /Content analysis is unavailable/);
   assert.match(missingChecks({ ...clean, lattice_score: null }, t)[0].detail, /too short/);
   const selected = missingChecks({
     ...clean, analyses_run: ["spectrum"], sample_rate: 96000, lattice_score: null, clipping: undefined,
   }, t);
-  assert.equal(selected.length, 13);
+  const omitted = CHECK_GROUPS.flatMap(({ checks }) => checks).filter(({ name }) => name !== "spectrum");
+  assert.deepEqual(selected.map(({ label }) => label), omitted.map(({ label }) => label));
   assert.ok(selected.some(({ label }) => label === "FLAC MD5 signature"));
+  assert.ok(selected.some(({ label }) => label === "Noise floor estimate"));
   assert.ok(selected.every(({ kind }) => kind === "skipped"));
-  assert.equal(missingChecks({ ...clean, format: "WAV", analyses_run: ["spectrum"] }, t).length, 12);
+  const wav = missingChecks({ ...clean, format: "WAV", analyses_run: ["spectrum"] }, t);
+  assert.deepEqual(wav.map(({ label }) => label), omitted.filter(({ name }) => name !== "flac-md5").map(({ label }) => label));
   assert.match(missingChecks({ ...clean, clipping: undefined }, t)[0].detail, /older version/);
 
 });
 
-test("a check WavPack, APE and Musepack cannot run is not reported as unselected", async () => {
-  const { missingChecks } = await loadSolid(`export { missingChecks } from "./src/inspection/coverage";`);
-  const t = (label) => label;
-  const track = {
-    file_name: "a.wv", sample_rate: 44100, clipping: { clipped: false },
-    detections: { summary: "Not analyzed", detail: "" },
-    analyses_run: [
-      "spectrum", "stereo", "phase", "hf-stereo", "clipping", "loudness", "dynamics", "clicks", "dropouts",
-      "dc-offset", "fingerprints",
-    ],
-  };
-  for (const format of ["WavPack", "APE", "Musepack"]) {
-    const missing = missingChecks({ ...track, format }, t);
-    assert.equal(missing.length, 2);
-    for (const { detail, kind } of missing) {
-      assert.equal(kind, "unavailable");
-      assert.equal(detail, `Not available for ${format} files.`);
-    }
+test("waveform level weights the original samples even at high zoom", () => {
+  for (const width of [2, 2048]) {
+    const signal = Float32Array.of(0, 0, 1);
+    const silence = Float32Array.of(0, 0, 0);
+    const wave = envelope([signal, silence], 0, 3, width);
+    assert.equal(wave.meanSquare, 1 / 6);
   }
-  const spectrumOnly = missingChecks({ ...track, format: "WavPack", analyses_run: ["spectrum"] }, t);
-  assert.equal(spectrumOnly.filter(({ kind }) => kind === "unavailable").length, 2);
-  assert.ok(spectrumOnly.filter(({ kind }) => kind === "skipped").every(({ detail }) => /Not selected/.test(detail)));
+});
+
+test("the AAC confidence describes only AAC and preserves a concurrent MP3 finding", async () => {
+  const { fileWarnings } = await loadSolid('export { fileWarnings } from "./src/inspection/coverage.ts";');
+  const en = (english) => english;
+  const fr = (_, french) => french;
+  const track = { detections: { transcoding: true } };
+  assert.deepEqual(fileWarnings(track, en), ["Possible AAC or MP3 source"]);
+  track.detections.transcode_signatures = { mp3: true, aac: "uncertain" };
+  assert.deepEqual(fileWarnings(track, en), ["MP3 + AAC (uncertain)"]);
+  assert.deepEqual(fileWarnings(track, fr), ["MP3 + AAC (incertain)"]);
+  track.detections.transcode_signatures = { mp3: false, aac: "unverified" };
+  assert.deepEqual(fileWarnings(track, en), ["AAC (unverified)"]);
+  track.detections.transcode_signatures.aac = "stable";
+  assert.deepEqual(fileWarnings(track, en), ["AAC (stable)"]);
+  track.detections.transcoding = false;
+  assert.deepEqual(fileWarnings(track, en), []);
+});
+
+test("the shared results panel replaces all measurements when the selected track changes", async () => {
+  const { window } = new JSDOM("<div id='root'></div>");
+  for (const key of ["window", "document", "Node", "Element", "HTMLElement", "getComputedStyle"])
+    globalThis[key] = window[key];
+  const { mount } = await loadSolid(
+    `
+      import {createSignal,createComponent} from "solid-js";
+      import {render} from "solid-js/web";
+      import {AnalysisResults} from "./src/inspection/AnalysisResults";
+      export function mount(root, initial) {
+        const [track, select] = createSignal(initial);
+        const dispose = render(() => createComponent(AnalysisResults, {
+          get track() { return track(); }
+        }), root);
+        return {select, dispose};
+      }
+    `,
+    {},
+    "dom",
+  );
+  const root = document.getElementById("root");
+  const { select, dispose } = mount(root, {
+    format: "FLAC", file_name: "one.flac", integrated_lufs: -21.54, rms_dbfs: -23.78,
+    clipping: { true_peak_dbtp: -3.07, clipped: false },
+  });
+  const metrics = () => root.querySelector(".inspect-metric-groups").textContent;
+  assert.match(metrics(), /-3.07 dBTP/);
+  select({ format: "FLAC", file_name: "two.flac", integrated_lufs: -14, analyses_run: ["loudness"] });
+  assert.match(metrics(), /-14.0 LUFS/);
+  assert.doesNotMatch(metrics(), /-3.07|-23.78|-21.5/);
+  assert.match(root.querySelector(".inspect-report").textContent, /Not selected/);
+  dispose();
+  window.close();
 });

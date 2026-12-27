@@ -16,7 +16,7 @@ mod phase;
 pub use csv::{build_csv, CSV_FILE_NAME};
 pub use file::{
     open_regular_file, read_json, validate_destination, write_atomic_bytes,
-    write_atomic_bytes_cancellable, write_csv, write_json, MAX_JSON_BYTES,
+    write_atomic_bytes_cancellable, write_csv, write_json, write_new_atomic_bytes, MAX_JSON_BYTES,
 };
 /// Same stem, JSON sibling — `save` always writes both from one dialog pick.
 pub const JSON_FILE_NAME: &str = "FlacCompagnon.json";
@@ -81,6 +81,10 @@ fn stabilize_report_floats(report: &mut FolderReport) {
         file.duration_secs = stable_float(file.duration_secs);
         file.cutoff_hz = file.cutoff_hz.map(stable_float);
         file.cutoff_ratio = file.cutoff_ratio.map(stable_float);
+        file.spectral_rolloff_85_hz = file.spectral_rolloff_85_hz.map(stable_float);
+        if let Some(noise) = &mut file.noise_floor {
+            noise.window_secs = stable_float(noise.window_secs);
+        }
         if let Some(hint) = &mut file.lossy_bandwidth_hint {
             hint.cutoff_hz = stable_float(hint.cutoff_hz);
         }
@@ -197,6 +201,23 @@ pub fn parse_json(text: &str) -> Result<FolderReport, String> {
             file.real_bit_depth = None;
             file.bit_depth_evidence = None;
             file.badge = None;
+        }
+        if file.is_dsd_header_only() {
+            file.detections = crate::dsd::unverified_content();
+            file.lattice_score = None;
+        }
+        // Revisions 5–10 recorded the rolloff and used 0 Hz as the cutoff
+        // placeholder for an empty spectrum, even on a spectrum-only scan.
+        if file.detections.is_digital_silence()
+            || (matches!(file.signal_revision, Some(5..=10))
+                && file.spectral_rolloff_85_hz.is_none()
+                && file.cutoff_hz == Some(0.0)
+                && file.cutoff_ratio == Some(0.0))
+        {
+            file.cutoff_hz = None;
+            file.cutoff_ratio = None;
+            file.spectral_rolloff_85_hz = None;
+            file.band_edge = None;
         }
         file.mark_lossy_codec();
         file.refresh_bitrate_estimate();

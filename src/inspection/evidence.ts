@@ -1,5 +1,5 @@
-import { analysisWasRun } from "../format";
-import type { FileAnalysis } from "../types";
+import { analysisWasRun, measuredClipping, measuredDiscontinuity } from "../format";
+import type { FileAnalysis, FlacMd5Status } from "../types";
 import type { Peaks, Translator, Options } from "./model";
 import { db, hz, seconds } from "./geometry";
 
@@ -8,9 +8,9 @@ export type Finding = {
   detail: string;
   help: string;
   graph: Options["graph"];
-  time?: number;
-  length?: number;
-  channel?: number;
+  time?: number | undefined;
+  length?: number | undefined;
+  channel?: number | undefined;
   clip?: boolean;
   warning?: boolean;
   /// A mastering or production remark.
@@ -20,6 +20,37 @@ export type Finding = {
 };
 export type Track = Partial<FileAnalysis> & Pick<FileAnalysis, "file_name" | "format">;
 
+/** Older web reports stored the FLAC verification as a flat state. */
+export function reportedFlacMd5(track: Track): FlacMd5Status | undefined {
+  if (!analysisWasRun(track, "flac-md5")) return;
+  const status = track.flac_md5;
+  const legacyState = track.analyses_run == null && "md5_state" in track ? track.md5_state : undefined;
+  const state = status?.state ?? legacyState;
+  switch (state) {
+    case "Match":
+    case "Mismatch":
+    case "NoSignature":
+    case "Present":
+      return { state };
+    case "Error":
+      return { state, detail: status?.state === "Error" && typeof status.detail === "string" ? status.detail : "" };
+  }
+}
+
+export function signatureLabel(file: Track | undefined, t: Translator) {
+  const d = file?.detections;
+  const signatures = d?.transcoding && d.transcode_signatures;
+  if (!signatures) return undefined;
+  const { mp3, aac } = signatures;
+  const prefix = mp3 ? "MP3 + " : "";
+  switch (aac) {
+    case "stable": return prefix + "AAC (stable)";
+    case "uncertain": return prefix + t("AAC (uncertain)", "AAC (incertain)");
+    case "unverified": return prefix + t("AAC (unverified)", "AAC (non vérifié)");
+    default: return mp3 ? t("Possible MP3 source", "Source MP3 possible") : undefined;
+  }
+}
+
 export function findings(file: Track | undefined, peaks: Peaks | undefined, t: Translator) {
   const list: Finding[] = [];
   const entire = t("Entire track", "Toute la piste");
@@ -28,7 +59,7 @@ export function findings(file: Track | undefined, peaks: Peaks | undefined, t: T
   if (source?.transcoding || source?.lossy)
     list.push({
       title: t("Lossy encoding", "Compression avec perte"),
-      detail: entire,
+      detail: signatureLabel(file, t) ?? entire,
       graph: "spectrum",
       warning: true,
       help: t(
@@ -48,9 +79,7 @@ export function findings(file: Track | undefined, peaks: Peaks | undefined, t: T
       ),
     });
   const clip = peaks?.clips[0];
-  const count =
-    peaks?.count ??
-    (file && analysisWasRun(file, "clipping") ? file.clipping?.clip_events : undefined);
+  const count = peaks?.count ?? (file ? measuredClipping(file)?.clip_events : undefined);
   if (count)
     list.push({
       title: t("Clipping", "Écrêtage"),
@@ -67,7 +96,7 @@ export function findings(file: Track | undefined, peaks: Peaks | undefined, t: T
     });
   for (const key of ["clicks", "dropouts"] as const) {
     const click = key === "clicks";
-    const events = file?.discontinuities?.[key];
+    const events = file && measuredDiscontinuity(file, key);
     if (!events?.count) continue;
     const title = click
       ? t("Possible click", "Clic possible")
@@ -100,6 +129,9 @@ export function findings(file: Track | undefined, peaks: Peaks | undefined, t: T
         e.duration_secs < 0
       )
         continue;
+      const channel = file?.channels === 2
+        ? e.channel === 1 ? t("L", "G") : t("R", "D")
+        : t(`Ch ${e.channel}`, `Canal ${e.channel}`);
       list.push({
         title,
         help,
@@ -113,7 +145,7 @@ export function findings(file: Track | undefined, peaks: Peaks | undefined, t: T
         detail:
           seconds(e.start_secs) +
           " · " +
-          (e.channel === 1 ? t("L", "G") : t("R", "D")) +
+          channel +
           " · " +
           Number((e.duration_secs * 1000).toPrecision(3)) +
           " ms",
@@ -136,29 +168,26 @@ export function findings(file: Track | undefined, peaks: Peaks | undefined, t: T
       ),
     });
   const phase = file?.local_phase?.broadband;
-  if (
-    file?.phase_inverted ||
-    (file?.phase_correlation ?? 1) < 0 ||
-    (phase?.minimum_correlation ?? 1) < -0.5
-  )
+  const localCancellation = phase && phase.minimum_correlation < -0.5;
+  if (file?.phase_inverted || (file?.phase_correlation ?? 1) < 0 || localCancellation) {
+    const time = localCancellation && Number.isFinite(phase.minimum_start_secs)
+      ? phase.minimum_start_secs
+      : undefined;
+    const window = file?.local_phase?.window_secs;
     list.push({
-      title: t("Mono compatibility", "Compatibilité mono"),
-      detail:
-        phase && Number.isFinite(phase.minimum_start_secs)
-          ? seconds(phase.minimum_start_secs)
-          : entire,
+      title: t("Possible cancellation in mono", "Atténuation possible en mono"),
+      detail: time == null ? entire : seconds(time),
       graph: "waveform",
-      time: Number.isFinite(phase?.minimum_start_secs) ? phase?.minimum_start_secs : undefined,
-      length: Number.isFinite(file?.local_phase?.window_secs)
-        ? file?.local_phase?.window_secs
-        : undefined,
+      time,
+      length: time != null && window != null && Number.isFinite(window) ? window : undefined,
       warning: true,
       minor: true,
       help: t(
-        "Compare stereo and mono playback for cancellations.",
-        "Comparez l’écoute stéréo et mono pour repérer les pertes de niveau.",
+        "Parts of the left and right channels may cancel when mixed to mono. If the track will be played in mono, listen to the mono mix to check how it sounds.",
+        "Une partie du signal gauche et droit peut s’annuler lorsque les deux canaux sont mélangés en mono. Si la piste doit être diffusée en mono, écoutez le mélange mono pour vérifier le rendu.",
       ),
     });
+  }
   if (file?.high_frequency_stereo?.narrowed)
     list.push({
       title: t("Narrow high frequencies", "Aigus resserrés"),

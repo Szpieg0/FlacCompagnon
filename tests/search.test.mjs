@@ -26,12 +26,24 @@ const sampleFile = {
 };
 
 test("partial reports do not advertise unmeasured clipping as clear", () => {
-  const partial = { ...sampleFile, analyses_run: ["bit-depth"], clipping: { clipped: false, true_peak_dbtp: null } };
+  const partial = { ...sampleFile, analyses_run: ["bit-depth"] };
   assert.equal(analysisWasRun(partial, "bit-depth"), true);
   assert.equal(analysisWasRun(partial, "clipping"), false);
   assert.equal(analysisWasRun(sampleFile, "clipping"), true);
   assert.equal(matchesSearch(fileSearchFields(partial), "no clipping"), false);
+  assert.equal(matchesSearch(fileSearchFields(partial), "true peak"), false);
   assert.equal(matchesSearch(fileSearchFields(sampleFile), "no clipping"), true);
+});
+
+test("unknown clipping does not match no clipping while measured silence does", () => {
+  const unknown = {
+    ...sampleFile,
+    clipping: { clipped: false, clip_events: 0, clipped_samples: 0, peak: 0,
+      peak_dbfs: null, true_peak_dbtp: null },
+  };
+  assert.equal(matchesSearch(fileSearchFields(unknown), "no clipping"), false);
+  const silent = { ...unknown, pcm_range: { min: 0, max: 0 } };
+  assert.equal(matchesSearch(fileSearchFields(silent), "no clipping"), true);
 });
 
 test("a full name cannot be assembled from unrelated fields", () => {
@@ -125,4 +137,13 @@ test("partial words, closed numbers, and accented names remain searchable", () =
   assert.equal(matchesSearch(["160 MB"], "16-"), false);
   assert.equal(matchesSearch(["Beyoncé"], "beyonce"), true);
   assert.equal(matchesSearch(["Zakk Wylde"], "zakk wy"), true);
+});
+
+test("whole-track levels are searchable only when measured, including a zero crest factor", () => {
+  const file = { ...sampleFile, rms_dbfs: -12.345, crest_factor_db: 0 };
+  const fields = fileSearchFields(file);
+  assert.equal(matchesSearch(fields, "-12.35 dBFS"), true);
+  assert.equal(matchesSearch(fields, "0.00 dB crest factor"), true);
+  assert.equal(matchesSearch(fileSearchFields({ ...file, analyses_run: ["spectrum"] }), "rms"), false);
+  assert.equal(matchesSearch(fileSearchFields(sampleFile), "crest factor"), false);
 });

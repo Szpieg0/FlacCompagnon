@@ -115,6 +115,9 @@ test("untested files repeat their bitrate in grey and say why", () => {
     assert.match(view.tip, reason);
   }
   assert.equal(bitrateEstimateView({ ...mp3, bitrate_estimate: null }).text, "—");
+  assert.equal(bitrateEstimateView({
+    ...mp3, bitrate_estimate: { kbps: 320, basis: "unknown" },
+  }).text, "—");
 });
 
 test("Est. bitrate sorts by its number, unknown last", () => {
@@ -130,18 +133,21 @@ test("Est. bitrate sorts by its number, unknown last", () => {
   assert.deepEqual(paths("desc"), ["/flac", "/mp3", "/low", "/none"]);
 });
 
-test("Bitrate and Est. bitrate sit side by side, also in a saved layout that hid Bitrate", () => {
+test("the two bitrate columns start hidden and keep saved visibility choices", () => {
   const fresh = reconcile({ order: [], hidden: [] });
-  const adjacent = ({ order, hidden }) => {
-    const at = order.indexOf("bitrate");
-    assert.equal(order[at + 1], "estBitrate");
-    assert.equal(hidden.has("bitrate"), false);
-    assert.equal(hidden.has("estBitrate"), false);
-  };
-  adjacent(fresh);
+  assert.equal(fresh.order[fresh.order.indexOf("bitrate") + 1], "estBitrate");
+  assert.equal(fresh.hidden.has("bitrate"), true);
+  assert.equal(fresh.hidden.has("estBitrate"), true);
+
   const keys = ALL_COLUMNS.map((column) => column.key);
   const old = ["bitrate", ...keys.filter((key) => !["bitrate", "estBitrate"].includes(key))];
-  adjacent(reconcile({ order: old, hidden: ["bitrate"] }));
-  // Once the new column is part of the layout, hiding Bitrate sticks.
-  assert.equal(reconcile({ order: keys, hidden: ["bitrate"] }).hidden.has("bitrate"), true);
+  for (const hidden of [[], ["bitrate"]]) {
+    const saved = reconcile({ order: old, hidden });
+    assert.deepEqual(saved.order.slice(0, 2), ["bitrate", "estBitrate"]);
+    assert.equal(saved.hidden.has("bitrate"), hidden.includes("bitrate"));
+    assert.equal(saved.hidden.has("estBitrate"), true);
+  }
+  for (const hidden of [[], ["bitrate"], ["estBitrate"], ["bitrate", "estBitrate"]]) {
+    assert.deepEqual(reconcile({ order: keys, hidden }).hidden, new Set(hidden));
+  }
 });

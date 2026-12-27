@@ -7,7 +7,7 @@ const FILTER: f32 = 85.0;
 fn file(codec: Option<&str>, bitrate_kbps: u32, edge_hz: f64, drop_db: f32) -> FileAnalysis {
     // Everything but the fields under test comes from the row a real file
     // starts with.
-    let mut file = crate::analyze_file(std::path::Path::new("track"), &Default::default());
+    let mut file = crate::pipeline::list_file(std::path::Path::new("track"));
     file.error = None;
     file.codec = codec.map(str::to_string);
     file.sample_rate = 44_100;

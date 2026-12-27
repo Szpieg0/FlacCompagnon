@@ -30,6 +30,33 @@ fn invalid_selection_is_rejected() {
 }
 
 #[test]
+fn reusing_lossless_native_results_requires_new_checks_but_not_flac_md5() {
+    let all = AnalysisSelection::all();
+    let current = all.native_pcm(true);
+    for codec in ["WavPack", "APE"] {
+        assert!(current.covers_for_codec(all, Some(codec)));
+        assert!(!all.native_pcm(false).covers_for_codec(all, Some(codec)));
+    }
+    assert!(!current.covers_for_codec(all, Some("FLAC")));
+}
+
+#[test]
+fn cached_native_profiles_require_only_applicable_checks() {
+    let all = AnalysisSelection::all();
+    let normalized = all.native_pcm(false);
+    for codec in ["WavPack", "APE", "Musepack"] {
+        assert!(normalized.covers_for_profile(all, Some(codec), None));
+    }
+    for codec in ["WavPack", "APE"] {
+        assert!(!normalized.covers_for_profile(all, Some(codec), Some(24)));
+    }
+    assert!(!normalized.covers_for_profile(all, Some("FLAC"), None));
+    assert!(!AnalysisSelection::from_names(["clipping"])
+        .unwrap()
+        .covers_for_profile(all, Some("WavPack"), None));
+}
+
+#[test]
 fn dsd_authenticity_needs_spectrum_without_pcm_only_detectors() {
     let selection = AnalysisSelection::from_names(["authenticity", "loudness", "clicks"])
         .expect("known names")

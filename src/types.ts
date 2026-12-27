@@ -1,6 +1,6 @@
 // Types mirroring the Rust `serde` payloads exchanged with the Tauri backend.
 
-export type InspectionEnvelope = { min: number[]; max: number[]; rms: number[] };
+export type InspectionEnvelope = { min: number[]; max: number[]; rms: number[]; mean_square: number };
 export type InspectionLoudnessPoint = {
   time: number;
   momentary: number | null;
@@ -27,6 +27,14 @@ export interface OpenedInspection extends InspectionOverview {
   savedViews: string[] | null;
   fastPreview: boolean;
 }
+export interface SavedInspectionImage {
+  folder: "spectrograms" | "spectres";
+  name: string;
+}
+export interface SavedInspectionImages {
+  images: SavedInspectionImage[];
+  digest: string | null;
+}
 export type InspectionTransform = import("./inspection/model").AnalysisRequest;
 
 export interface Detections {
@@ -38,6 +46,10 @@ export interface Detections {
   // look like, so it accused a whole genre. Transcoding is now decided only
   // by the codec-lattice detectors, which either find the lattice or don't.
   transcoding: boolean;
+  transcode_signatures?: {
+    mp3: boolean;
+    aac: "stable" | "uncertain" | "unverified" | null;
+  } | null;
   lossy?: boolean;
   detail: string;
   // "Clean", "Flagged", "Digital silence" or the placeholder "Not analyzed".
@@ -181,6 +193,7 @@ export interface FileAnalysis {
   channels: number;
   declared_bits: number | null;
   duration_secs: number;
+  samples_per_channel?: number | null;
   // On-disk size in bytes, read from the filesystem by the Rust side so it
   // matches what the OS reports (never derived from bitrate × duration).
   size_bytes: number;
@@ -197,9 +210,10 @@ export interface FileAnalysis {
   detections: Detections;
   cutoff_hz: number | null;
   cutoff_ratio: number | null;
+  spectral_rolloff_85_hz?: number | null;
   real_bit_depth: number | null;
   bit_depth_revision?: number | null;
-  transcode_revision?: number | null;
+  signal_revision?: number | null;
   // Exact occupied bits can include low-level noise around an inferred grid.
   bit_depth_evidence?: { stored_bits: number; method: "Stored" | "NarrowGrid" } | null;
   // The transcoding evidence, 0..1 — see Rust's `FileAnalysis::lattice_score`.
@@ -208,6 +222,11 @@ export interface FileAnalysis {
   fake_stereo: boolean | null;
   // Older JSON reports omit these measurements.
   phase_correlation?: number | null;
+  stereo_side_mid?:
+    | { state: "Measured"; side_to_mid_db: number }
+    | { state: "MidOnly" | "SideOnly" }
+    | null;
+  stereo_mid_side_energy?: { mid: number; side: number } | null;
   phase_inverted?: boolean | null;
   stereo_balance?: StereoBalance | null;
   high_frequency_stereo?: HighFrequencyStereo | null;
@@ -215,8 +234,19 @@ export interface FileAnalysis {
   local_phase?: LocalPhase | null;
   badge: string | null;
   clipping: ClippingInfo;
+  pcm_range?: { min: number; max: number } | null;
   dr_db: number | null;
-  // Older JSON reports omit this measurement.
+  // Whole-track levels, absent in older JSON reports.
+  rms_dbfs?: number | null;
+  crest_factor_db?: number | null;
+  noise_floor?: {
+    window_secs: number;
+    complete_windows: number;
+    eligible_windows: number;
+    quiet_percentile_dbfs: number | null;
+    median_dbfs: number | null;
+    estimate_dbfs: number | null;
+  } | null;
   integrated_lufs?: number | null;
   loudness_peaks?: LoudnessPeaks | null;
   loudness_range_lu?: number | null;
@@ -287,6 +317,7 @@ export type AlbumUpdates = Record<string, unknown>;
 export interface AnalysisBatch {
   report: FolderReport;
   album_updates: AlbumUpdates;
+  changed_paths: string[];
   skipped: number;
   cancelled: boolean;
 }

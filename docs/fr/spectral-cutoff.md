@@ -4,9 +4,9 @@ Le cutoff décrit la plus haute fréquence portant encore une énergie apprécia
 
 ## Calcul
 
-Les trames décodées sont mélangées en mono. Une FFT de 8192 points, avec fenêtre de Hann, accumule la puissance par case puis convertit le spectre moyen en décibels relatifs à sa case la plus forte. À 44,1 kHz, l’espacement nominal des cases est d’environ 5,4 Hz.
+L’analyse applique une FFT de 8192 points avec fenêtre de Hann à chaque canal séparément. Elle calcule ensuite la puissance moyenne de chaque case sur tous les canaux et toutes les fenêtres complètes, puis convertit le résultat en décibels par rapport à la case la plus forte. Inverser la polarité d’un canal conserve sa puissance. Même des aigus qui disparaîtraient dans un mélange mono contribuent ainsi à la coupure. À 44,1 kHz, l’espacement nominal des cases est d’environ 5,4 Hz.
 
-Une moyenne mobile de cinq cases réduit l’effet des valeurs isolées. La coupure est la case lissée la plus haute dépassant −90 dB par rapport à la crête spectrale. Environ 3 kHz de part et d’autre servent aux mesures complémentaires :
+Une moyenne mobile inclut jusqu’à cinq cases voisines de chaque côté pour réduire l’effet des valeurs isolées. La coupure est la case lissée la plus haute dépassant −90 dB par rapport à la crête spectrale. Environ 3 kHz de part et d’autre servent aux mesures complémentaires :
 
 | Valeur | Signification                                                               |
 | ------ | --------------------------------------------------------------------------- |
@@ -14,7 +14,21 @@ Une moyenne mobile de cinq cases réduit l’effet des valeurs isolées. La coup
 | Cliff  | Niveau moyen sous la coupure moins celui au-dessus ; positif pour une chute |
 | Above  | Niveau moyen au-dessus, relatif à la crête spectrale                        |
 
-Les entrées partielles sont complétées par des zéros pour produire un spectre des fichiers courts. La précision fréquentielle reste limitée par la durée réellement observée.
+La mesure utilise les fenêtres complètes. Si la piste est plus courte qu’une fenêtre ou si la puissance spectrale de toutes les fenêtres complètes est nulle, le moteur applique une fenêtre de Hann à la fin disponible avant de compléter par des zéros jusqu’à 8192 échantillons. La durée observée limite la précision en fréquence. Dès que les fenêtres complètes contiennent de l’énergie, la dernière fraction de fenêtre reste exclue de la moyenne.
+
+Si toute l’énergie provient d’impulsions au premier échantillon de fenêtres complètes, le fenêtrage de Hann les efface. Dans ce cas, le moteur utilise leur réponse en fréquence plate.
+
+Prenons un sinus de 1,5 kHz sur 4 096 échantillons à 96 kHz. Avec ou sans 8 192 échantillons nuls au début, la coupure se situe vers 1,57 kHz et le rolloff à 85 % vers 1,51 kHz. Le fenêtrage et le lissage répartissent une partie de l’énergie autour de la fréquence du sinus.
+
+**Source Nyquist** dans l’inspecteur donne la moitié de la fréquence d’échantillonnage de la source. Pour le DSD, cette valeur correspond à son horloge. La coupure et son pourcentage de Nyquist sont calculés sur le spectre PCM décodé.
+
+En l’absence d’énergie spectrale mesurée, notamment sur une piste silencieuse, la coupure et le rolloff sont indisponibles. Un rolloff mesuré à 0 Hz peut indiquer une énergie à fréquence nulle.
+
+## Rolloff spectral (85 %)
+
+Le rolloff est la première case de la FFT où la puissance cumulée depuis 0 Hz atteint 85 % du total. Il utilise les mêmes puissances par canal et par fenêtre que le calcul de la coupure, avant lissage et conversion en décibels. La puissance des cases intermédiaires est doublée pour compter les fréquences négatives correspondantes. Les cases 0 Hz et Nyquist comptent une seule fois. Une bande d’aigus peu énergétique peut repousser la coupure bien au-delà du rolloff.
+
+La valeur affichée dans la vue avancée décrit la piste et reste fixe pendant le zoom ou le déplacement. Le champ reste vide pour un spectre silencieux ou indisponible. Le CSV et le JSON enregistrent `spectral_rolloff_85_hz` en hertz. La page de chaque piste dans le PDF affiche **Spectral rolloff (85%)** en kHz. Relancez **Spectral cutoff** sur les fichiers d’un ancien rapport pour obtenir cette valeur.
 
 ## Interprétation et limites
 
@@ -22,11 +36,13 @@ La mesure décrit une réponse moyenne et oriente l’inspection du spectrogramm
 
 Une coupure près de Nyquist indique seulement des cases au-dessus du plancher. Une coupure basse indique leur absence dans le spectre moyen. Ni l’une ni l’autre ne prouve la façon dont le son a été enregistré ou encodé.
 
-Le seuil relatif permet à un faible bruit aigu de prolonger la coupure. Un enregistrement natif sombre peut au contraire la réduire. Le mélange mono peut annuler une partie du contenu stéréo ; le spectre moyen ne localise pas les changements de fréquence dans le temps.
+Le seuil relatif permet à un faible bruit aigu de prolonger la coupure. Un enregistrement natif sombre peut au contraire la réduire. Le spectre moyen ne localise pas les changements de fréquence dans le temps. La coupure peut dépasser la fréquence d’un son pur en raison de l’étalement de son énergie sur les cases voisines.
 
 ## Estimation du bitrate
 
-**Bitrate** et **Est. bitrate** se côtoient pour chaque fichier analysé dont le débit est connu. **Bitrate** est le débit moyen du son contenu dans le fichier. **Est. bitrate** est le débit que vaut ce son ; il n’est jamais supérieur. Un encodeur avec perte supprime les aigus au-dessus d’une limite qui dépend de son débit, et un réenregistrement à un débit supérieur ne les rétablit pas : un MP3 à 320 kbps tiré d’un 128 kbps s’arrête toujours là où s’arrêtait le 128.
+**Bitrate** et **Est. bitrate** sont masqués par défaut. Activez les deux colonnes depuis le menu des en-têtes. FlacCompagnon mémorise leur visibilité entre les lancements. Dans **Full analysis results → Source & integrity**, **Est. bitrate** figure juste sous **Bitrate**.
+
+Le débit estimé repose sur la comparaison de la coupure spectrale avec des encodages de référence. Un encodeur avec perte supprime les aigus au-dessus d’une limite qui dépend de son débit, et un réenregistrement à un débit supérieur ne les rétablit pas : un MP3 à 320 kbps tiré d’un 128 kbps s’arrête toujours là où s’arrêtait le 128.
 
 | Est. bitrate               | Signification                                                                                                                                               |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -36,6 +52,8 @@ Le seuil relatif permet à un faible bruit aigu de prolonger la coupure. Un enre
 | Identique à Bitrate, grisé | Non testé : Opus (même bande dès 64 kbps environ), codecs sans référence, fichiers mono ou multicanaux, DSD, ou rapport enregistré par une ancienne version |
 
 Survolez la cellule pour connaître la coupure et la raison.
+
+Le PDF indique **Not checked** dans **Bandwidth for bitrate** quand le spectre ne fournit pas de mesure de bande passante exploitable ou que la comparaison avec le débit du codec avec perte est indisponible. Il indique **Normal** lorsque la mesure est cohérente avec le débit d’une piste MP3, AAC ou Vorbis compatible.
 
 **Bitrate** compte les paquets audio, pas le fichier : une pochette de 1 Mo ajouterait environ 40 kbps à une piste de trois minutes et demie. Pour FLAC, les blocs de métadonnées sont exclus. APE, WavPack, Musepack et DSD utilisent la taille du fichier × 8 ÷ la durée.
 
@@ -47,9 +65,12 @@ Les références ont été mesurées par FlacCompagnon sur le corpus synthétiqu
 
 ## Vérification et exemple visuel
 
+Les tests comparent des canaux identiques puis inversés, des aigus en opposition sur une basse commune et un troisième canal plus faible.
+
 ```sh
 cargo test -p flaccompagnon-core analysis::spectrum
 cargo test -p flaccompagnon-core analysis::bitrate_estimate
+cargo test -p flaccompagnon-core analysis::analyzer
 ffmpeg -n -f lavfi -i 'anoisesrc=color=white:amplitude=0.2:sample_rate=48000:duration=10:seed=42' -c:a pcm_s24le broadband-fixture.wav
 ffmpeg -n -i broadband-fixture.wav -af 'lowpass=f=8000' -c:a pcm_s24le lowpass-fixture.wav
 ```

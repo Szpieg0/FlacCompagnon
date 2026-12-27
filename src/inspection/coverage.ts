@@ -1,16 +1,13 @@
-import { analysisWasRun, DIGITAL_SILENCE } from "../format";
+import {
+  analysisWasRun, DIGITAL_SILENCE, isDsdFormat, isDsdHeaderOnly, measuredClipping,
+} from "../format";
 import { CHECK_GROUPS } from "../preferences/checkCatalog";
-import { findings, type Finding, type Track } from "./evidence";
+import { findings, reportedFlacMd5, signatureLabel, type Finding, type Track } from "./evidence";
 import { seconds } from "./geometry";
 import type { Translator } from "./model";
 
 // Sample rates the codec-lattice search has tables for; see `core/src/transcode/mod.rs`.
 const LATTICE_RATES = [32_000, 44_100, 48_000];
-
-// Codecs decoded to float only, so the core cannot run checks that need the
-// original integer samples; see `normalized_pcm` in `core/src/selection/mod.rs`.
-const FLOAT_ONLY_FORMATS = ["WAVPACK", "MUSEPACK", "APE"];
-const INTEGER_CHECKS = ["authenticity", "bit-depth"];
 
 export type MissingCheck = {
   label: string;
@@ -32,27 +29,46 @@ export function missingChecks(f: Track, t: Translator): MissingCheck[] {
       },
     ];
 
-  const flac = f.format.toUpperCase() === "FLAC";
-  const floatOnly = FLOAT_ONLY_FORMATS.includes(f.format.toUpperCase());
+  const dsd = isDsdFormat(f.format);
+  // A fingerprint-only scan has no decoder metadata to identify the profile.
+  const codec = f.codec?.toUpperCase();
+  const flac = f.format.toUpperCase() === "FLAC" || codec === "FLAC";
+  const lacksIntegerSource =
+    f.format.toUpperCase() === "MUSEPACK" ||
+    ((codec === "APE" || codec === "WAVPACK") && f.declared_bits == null);
   const checks: MissingCheck[] = [];
   for (const { name, label, labelFr } of CHECKS) {
     if ((name !== "flac-md5" || flac) && !analysisWasRun(f, name)) {
-      const unsupported = floatOnly && INTEGER_CHECKS.includes(name);
+      if (lacksIntegerSource && (name === "authenticity" || name === "bit-depth")) {
+        checks.push({
+          label: t(label, labelFr),
+          detail: t(
+            "Unavailable because this audio profile lacks the original integer samples.",
+            "Indisponible car ce profil audio ne fournit pas les échantillons entiers d’origine.",
+          ),
+          kind: "unavailable",
+        });
+        continue;
+      }
       checks.push({
         label: t(label, labelFr),
-        detail: unsupported
-          ? t(
-              `Not available for ${f.format} files.`,
-              `Non disponible pour les fichiers ${f.format}.`,
-            )
-          : t("Not selected for this analysis.", "Non sélectionné pour cette analyse."),
-        kind: unsupported ? "unavailable" : "skipped",
+        detail: t("Not selected for this analysis.", "Non sélectionné pour cette analyse."),
+        kind: "skipped",
       });
     }
   }
 
   if (analysisWasRun(f, "authenticity") && !f.detections?.lossy) {
-    if (!f.detections || f.detections.summary === "Not analyzed") {
+    if (isDsdHeaderOnly(f)) {
+      checks.push({
+        label: t("DSD content", "Contenu DSD"),
+        detail: t(
+          "The DSD header was verified. Content analysis is unavailable for this source profile.",
+          "L’en-tête DSD a été vérifié. L’analyse du contenu est indisponible pour ce profil source.",
+        ),
+        kind: "unavailable",
+      });
+    } else if (!f.detections || f.detections.summary === "Not analyzed") {
       checks.push({
         label: t("Authenticity", "Authenticité"),
         detail: t(
@@ -62,6 +78,7 @@ export function missingChecks(f: Track, t: Translator): MissingCheck[] {
         kind: "unavailable",
       });
     } else if (
+      !dsd &&
       f.detections.summary !== DIGITAL_SILENCE &&
       f.lattice_score == null &&
       !f.detections.transcoding
@@ -72,8 +89,8 @@ export function missingChecks(f: Track, t: Translator): MissingCheck[] {
           ? {
               label: t("AAC/MP3 · unsupported rate", "AAC/MP3 · fréquence non prise en charge"),
               detail: t(
-                `The AAC/MP3 source check only covers 32, 44.1 and 48 kHz. This file is ${rate / 1000} kHz.`,
-                `La recherche de source AAC/MP3 couvre 32, 44,1 et 48 kHz. Ce fichier est à ${rate / 1000} kHz.`,
+                `The AAC/MP3 signature search covers 32, 44.1 and 48 kHz. This file is ${rate / 1000} kHz. This status only applies to that check.`,
+                `La recherche de signatures AAC/MP3 couvre 32, 44,1 et 48 kHz. Ce fichier est à ${rate / 1000} kHz. Ce statut concerne uniquement ce contrôle.`,
               ),
               kind: "unsupported-rate",
             }
@@ -94,7 +111,7 @@ export function missingChecks(f: Track, t: Translator): MissingCheck[] {
     }
   }
 
-  if (analysisWasRun(f, "clipping") && !f.clipping)
+  if (analysisWasRun(f, "clipping") && !measuredClipping(f))
     checks.push({
       label: t("Clipping / true peak", "Écrêtage / crête vraie"),
       detail: t(
@@ -105,7 +122,7 @@ export function missingChecks(f: Track, t: Translator): MissingCheck[] {
     });
 
   if (flac && analysisWasRun(f, "flac-md5")) {
-    const md5 = f.flac_md5?.state;
+    const md5 = reportedFlacMd5(f)?.state;
     if (md5 === "NoSignature") {
       checks.push({
         label: t("MD5 · no signature", "MD5 · signature absente"),
@@ -153,13 +170,14 @@ export function signalLabel(item: Finding) {
 export function fileWarnings(f: Track, t: Translator): string[] {
   if (f.error) return [];
   const reasons: string[] = [];
-  const md5 = f.flac_md5;
+  const md5 = reportedFlacMd5(f);
   if (md5?.state === "Mismatch") reasons.push(t("FLAC MD5 mismatch", "MD5 FLAC non concordant"));
   if (f.ext_mismatch) reasons.push(t("File extension mismatch", "Extension incohérente"));
   const d = f.detections;
   if (d?.upscaling) reasons.push(t("Lower effective bit depth", "Précision réelle inférieure"));
   if (d?.upsampling) reasons.push(t("Possible upsampling", "Suréchantillonnage possible"));
-  if (d?.transcoding) reasons.push(t("Possible AAC or MP3 source", "Source AAC ou MP3 possible"));
+  if (d?.transcoding)
+    reasons.push(signatureLabel(f, t) ?? t("Possible AAC or MP3 source", "Source AAC ou MP3 possible"));
   if (f.lossy_bandwidth_hint || (d?.lossy && f.bitrate_estimate?.basis === "lower"))
     reasons.push(
       t(
@@ -174,7 +192,7 @@ export function fileWarnings(f: Track, t: Translator): string[] {
 export function trackWarnings(f: Track, t: Translator): string[] {
   if (f.error) return [f.error];
   const reasons = fileWarnings(f, t);
-  if (f.flac_md5?.state === "Error")
+  if (reportedFlacMd5(f)?.state === "Error")
     reasons.unshift(t("FLAC MD5 could not be verified", "Impossible de vérifier le MD5 FLAC"));
   return [...reasons, ...signalFindings(f, t).map(signalLabel)];
 }
@@ -198,11 +216,8 @@ export function trackNotes(f: Track, t: Translator): string[] {
         .map((item) => item.title),
     ),
   ];
-  if (
-    analysisWasRun(f, "clipping") &&
-    !f.clipping?.clipped &&
-    (f.clipping?.true_peak_dbtp ?? 0) > 0
-  ) {
+  const clip = measuredClipping(f);
+  if (clip && !clip.clipped && clip.true_peak_dbtp > 0) {
     notes.push(t("Peak above 0 dBTP", "Crête au-dessus de 0 dBTP"));
   }
   return notes;

@@ -1,7 +1,6 @@
 import type { OpenStage } from "./previewStream";
 
-/** Where opening a track for the inspector stands: Rust's own stages, then
- * the saved views the webview reads back once the track is decoded. */
+/** The decoder's stages and the compact preview's optional saved views. */
 export type OpenStep =
   | { stage: "waiting" }
   | OpenStage
@@ -19,11 +18,11 @@ export const OPEN_STEPS = [
     label: "Measure peaks, clipping and the overview",
     detail: "the same meters as the analysis",
   },
-  { stage: "views", label: "Load saved views", detail: "images from spectrograms/" },
 ] as const;
 
 /** Position of a step in `OPEN_STEPS`; waiting comes before the first. */
 export function stepIndex(step: OpenStep): number {
+  if (step.stage === "views") return OPEN_STEPS.length;
   return OPEN_STEPS.findIndex((s) => s.stage === step.stage);
 }
 
@@ -39,7 +38,9 @@ export function stepShare(step: OpenStep): number | null {
 }
 
 const share = (step: { done: number; total: number }) =>
-  step.total > 0 ? Math.min(1, step.done / step.total) : 0;
+  Number.isFinite(step.done) && Number.isFinite(step.total) && step.total > 0
+    ? Math.max(0, Math.min(1, step.done / step.total))
+    : null;
 
 /** Bytes read so far and the read speed, while fingerprinting the file;
  * the speed once a second of reading has gone by. */
@@ -47,7 +48,7 @@ export function readRate(step: OpenStep, stepSecs: number) {
   if (step.stage !== "hashing") return null;
   const perSecond = stepSecs >= 1 ? step.done / stepSecs : null;
   const remaining =
-    perSecond && perSecond > 0 ? (step.total - step.done) / perSecond : null;
+    step.total > 0 && perSecond && perSecond > 0 ? Math.max(0, step.total - step.done) / perSecond : null;
   return { done: step.done, total: step.total, perSecond, remaining };
 }
 
@@ -60,20 +61,26 @@ export function decodeRate(step: OpenStep, durationSecs: number, elapsedSecs: nu
   return { speed, remaining: ((1 - share) * durationSecs) / speed };
 }
 
-/** One line for places with room for a single status. */
-export function openingLine(step: OpenStep): string {
+/** Present-tense label shared by the table preview and the inspector. */
+export function openingStageLabel(step: OpenStep): string {
   switch (step.stage) {
     case "waiting":
-      return "Starting the decoder…";
+      return "Starting the decoder";
     case "hashing":
-      return step.total
-        ? `Reading the file · ${Math.floor((stepShare(step) ?? 0) * 100)}%`
-        : "Reading the file…";
+      return "Reading the file";
     case "decoding":
-      return `Decoding audio · ${Math.floor((decodedShare(step) ?? 0) * 100)}%`;
+      return "Decoding audio";
     case "measuring":
-      return "Measuring peaks and clipping…";
+      return "Measuring peaks and clipping";
     case "views":
-      return step.total ? `Loading saved views · ${step.done} / ${step.total}` : "Opening the view…";
+      return step.total ? "Loading saved views" : "Opening the view";
   }
+}
+
+/** One line for places with room for a single status. */
+export function openingLine(step: OpenStep): string {
+  const label = openingStageLabel(step);
+  if (step.stage === "views" && step.total) return `${label} · ${step.done} / ${step.total}`;
+  const progress = stepShare(step);
+  return progress == null ? `${label}…` : `${label} · ${Math.floor(progress * 100)}%`;
 }

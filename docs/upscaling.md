@@ -8,7 +8,9 @@ Every decoded integer sample, on every channel and through the end of the file, 
 
 **Digital silence** means every sample on every channel is zero throughout a nonempty track. The declared depth stays visible. **Real bits** shows a dash, and exports leave the effective and occupied depths empty. Silence alone gives no evidence of upscaling or Hi-Res quality. An empty or damaged stream remains a decoding error.
 
-Integer values must remain integers for this calculation, including 32-bit PCM. Float samples still feed spectral analysis, but must not be used to reconstruct the integer low bits. Floating-point sources have no integer depth measurement.
+Once decoding confirms digital silence on all channels, FlacCompagnon skips the second decode and AAC/MP3 signature search. The lattice score remains empty. A silent channel or a silent introduction alone never triggers this shortcut. Requested integrity checks still run.
+
+The detector checks exact signed integers through 32 bits. For integer APE and lossless integer WavPack, the shared decoder scales integer codes by a power of two in 64-bit floating point. FlacCompagnon reverses that scaling exactly, checks the range and verifies that every code is integral before the signal is reduced to 32-bit float for the spectrum. WavPack storage padding is excluded from the declared precision. A floating-point source has no effective integer depth measurement.
 
 ## A grid surviving low-level export noise
 
@@ -74,6 +76,8 @@ cargo run --release -p flaccompagnon-core --example bitdepth -- /path/to/track.f
 
 ## Validation study
 
+The December 2026 campaign took **about 2½ hours** to refine the detector, test shaped dither and digital silence, and compare the results with LAC. This is the cumulative time of the recorded work sessions, rounded to the nearest half hour.
+
 FlacCompagnon found the 16-bit grid in all **105 known full-track conversions**, up from 46 with the previous rule. It issued no alerts on **59 originals that use all 24 bits**. These figures describe the files tested. Several exports share a source recording.
 
 ### How we tested the detector
@@ -124,6 +128,23 @@ The 388 distinct WAVs also include 14 half-level repeats after clipping warnings
 We separately tested three all-zero WAVs at 16, 24 and 32 bits. LAC and the previous FlacCompagnon release flagged all three as _Upscaled_. FlacCompagnon now reports **Digital silence** for all three. Without a signal, effective precision is unknown.
 
 [Development notes](research/upscaling/development/README.md) · [Procedure and limits](research/upscaling/comparison/README.md) · [388 results and fingerprints](research/upscaling/comparison/results.tsv) · [Group totals](research/upscaling/comparison/groups.tsv) · [Digital silence](research/upscaling/comparison/silence.tsv)
+
+### Analysis time
+
+On the 388 Upscaling WAVs, the authenticity scan took **2 min 01.8 s with LAC** and **26 min 46.7 s with FlacCompagnon**. Both tools analyzed the same files, up to six in parallel. The [comparison across both corpora](upsampling.md#analysis-time-by-corpus) also gives the Upsampling times and the total for 892 WAVs. [Per-group timings](research/upscaling/comparison/timings.tsv)
+
+#### With and without MP3 and AAC signature searches
+
+A WAV or FLAC file can come from an MP3 or AAC source. FlacCompagnon looks for statistical traces of the rounding these codecs leave in the signal. This search informs the transcoding verdict and runs alongside the sample-rate and effective-depth checks. [Transcoding detection](transcoding.md)
+
+| Upscaling corpus timing                                            |    LAC 2.0.5 | FlacCompagnon 0.12.1 |
+| ------------------------------------------------------------------ | -----------: | -------------------: |
+| Standard authenticity scan, 388 WAVs                               | 2 min 01.8 s |        26 min 46.7 s |
+| Second run, 388 WAVs, MP3 and AAC search disabled in FlacCompagnon | 1 min 54.3 s |           **26.9 s** |
+
+The variant was built specifically for the benchmark. It skips only the MP3 and AAC search and its second audio read. The upsampling and bit-depth checks still run and produce their normal findings. LAC ran its standard command in both passes. Its executable shows only `LAC WaveFile` as usage and can still return a _Transcoded_ verdict. The second row therefore measures the cost of the search in FlacCompagnon and compares tools running different sets of checks.
+
+On **280 byte-identical WAVs** in the same 47 groups, FlacCompagnon went from **20 min 34.2 s to 18.8 s**, using **98.5% less time**. The other groups include 62 WAVs recreated with a fresh draw of dither. Both tools still received identical inputs during the second run. Cross-checks on 18 WAVs with the same test executable confirmed the rate and bit-depth findings in both modes. [Timing without codec search](research/upscaling/comparison/timings-without-codec.tsv) · [WAV fingerprints](research/upscaling/comparison/timed-wavs-without-codec.tsv) · [Protocol](research/upscaling/comparison/README.md)
 
 ## Appendix – Recordings tested
 

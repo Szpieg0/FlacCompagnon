@@ -1,4 +1,4 @@
-import { analysisWasRun, DIGITAL_SILENCE } from "../format";
+import { analysisWasRun, DIGITAL_SILENCE, isDsdFormat } from "../format";
 import type { TagSet } from "../types";
 import type { Track } from "./evidence";
 
@@ -13,15 +13,30 @@ type Claim = {
 };
 const lossyFormats = /^(AAC(?:\/MP4)?|MP[123]|OPUS|VORBIS|SPEEX|MUSEPACK|ADPCM|A-LAW|MU-LAW)$/i;
 
+/** Classify the current encoding using the decoder's format or codec label. */
+export function audioEncoding(track: Track): "lossy" | "lossless" | "pcm" | undefined {
+  if (track.error) return undefined;
+  const name = (track.codec ?? track.format).toUpperCase();
+  if (track.detections?.lossy || lossyFormats.test(name)) return "lossy";
+  if (name === "PCM") return "pcm";
+  if (name === "WAVPACK" && (track.declared_bits ?? 0) > 0) return "lossless";
+  if (name === "FLAC" || name === "ALAC" || name === "APE") return "lossless";
+}
+
+/** An imported badge is usable only when the report supplies it as text. */
+export function reportedQualityBadge(track: Track): string | undefined {
+  return typeof track.badge === "string" ? track.badge.trim() || undefined : undefined;
+}
+
 /** Present the format declared by the decoder separately from the evidence about its source. */
 export function sourceQuality(track: Track): { quality: Quality; evidence: Evidence } {
   const { detections, sample_rate: rate, declared_bits: bits } = track;
   if (track.error || detections?.summary === DIGITAL_SILENCE)
     return { quality: "unknown", evidence: "unchecked" };
-  if (detections?.lossy || lossyFormats.test(track.codec ?? track.format))
+  if (audioEncoding(track) === "lossy")
     return { quality: "lossy", evidence: "consistent" };
 
-  const dsd = /^DSD(?:\d|\b)/i.test(track.format);
+  const dsd = isDsdFormat(track.format);
   // Use the PCM Hi-Res threshold already used for the Rust quality badge.
   const quality = dsd
     ? "dsd"
@@ -35,17 +50,18 @@ export function sourceQuality(track: Track): { quality: Quality; evidence: Evide
   if (!analysisWasRun(track, "authenticity")) return { quality, evidence: "unchecked" };
   if (detections?.transcoding) return { quality, evidence: "transcode" };
   if (detections?.upsampling || detections?.upscaling) return { quality, evidence: "resolution" };
+  const badge = reportedQualityBadge(track) ?? "";
   const supported =
     detections?.summary === "Clean" &&
     (dsd
-      ? /^DSD\d+$/i.test(track.badge ?? "")
-      : track.lattice_score != null || /^Hi-Res/.test(track.badge ?? ""));
+      ? /^DSD\d+$/i.test(badge)
+      : track.lattice_score != null || /^Hi-Res/.test(badge));
   return { quality, evidence: supported ? "consistent" : "unchecked" };
 }
 
 function rateInHz(value: string) {
   const match = /^(\d+(?:[.,]\d+)?)\s*(k?hz)?$/i.exec(value.trim());
-  if (!match) return undefined;
+  if (!match?.[1]) return undefined;
   const rate = Number(match[1].replace(",", "."));
   const hz = Math.round(rate * (match[2]?.toLowerCase() === "khz" ? 1000 : 1));
   return hz >= 8_000 && hz <= 50_000_000 ? hz : undefined;
@@ -65,7 +81,7 @@ function tagClaim(key: string, value: string): Claim | undefined {
   if (!["QUALITY", "AUDIOQUALITY", "RESOLUTION", "AUDIORESOLUTION"].includes(key)) return;
   const resolution =
     /^(\d{1,2})(?:\s*[- ]?\s*bits?)?\s*[\/×x]\s*(\d+(?:[.,]\d+)?\s*(?:k?hz)?)$/i.exec(label);
-  if (resolution && Number(resolution[1]) > 0) {
+  if (resolution?.[2] && Number(resolution[1]) > 0) {
     const raw = resolution[2].trim();
     const rate = rateInHz(
       /[a-z]/i.test(raw) || Number(raw.replace(",", ".")) >= 8_000 ? raw : raw + " kHz",
@@ -78,10 +94,10 @@ function tagClaim(key: string, value: string): Claim | undefined {
   if (name === "lossless" || name === "sansperte") return { quality: "lossless", label };
   if (name === "lossy" || name === "avecperte") return { quality: "lossy", label };
   if (lossyFormats.test(label))
-    return { quality: "lossy", codec: label.split("/")[0].toUpperCase(), label };
+    return { quality: "lossy", codec: label.toUpperCase(), label };
   if (/^dsd\d*$/.test(name)) {
     const rate = Number(name.slice(3)) * 44_100;
-    return { quality: "dsd", rate: rate || undefined, label };
+    return rate ? { quality: "dsd", rate, label } : { quality: "dsd", label };
   }
 }
 
@@ -101,7 +117,7 @@ export function compareQualityTags(track: Track, tags?: Pick<TagSet, "extra"> | 
     } else if (claim.quality && quality !== "unknown") {
       if (claim.quality !== quality) matches = false;
     }
-    if (claim.codec && claim.codec !== (track.codec ?? track.format).split("/")[0].toUpperCase())
+    if (claim.codec && claim.codec !== (track.codec ?? track.format).split("/")[0]?.toUpperCase())
       matches = false;
     if (claim.bits != null) {
       if (!track.declared_bits) complete = false;

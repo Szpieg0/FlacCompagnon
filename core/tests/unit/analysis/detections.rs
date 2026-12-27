@@ -8,7 +8,6 @@ fn evidence(detected: bool) -> LatticeResult {
     Ok(TranscodeEvidence {
         likelihood: if detected { 0.184 } else { 0.008 },
         offset: 289,
-        contrast: if detected { 36.6 } else { 3.9 },
         detected,
     })
 }
@@ -26,8 +25,10 @@ fn summ(
         None => (None, None, None),
     };
     AnalysisSummary {
+        samples_per_channel: None,
         cutoff_hz,
         cutoff_ratio: cutoff_hz / nyq,
+        spectral_rolloff_85_hz: None,
         cliff_db,
         above_db,
         spectrum_db: vec![],
@@ -41,15 +42,21 @@ fn summ(
             clipped: false,
         },
         fake_stereo: false,
+        pcm_range: None,
+        noise_floor: None,
         phase_correlation: None,
         phase_inverted: false,
         stereo_balance: None,
+        stereo_side_mid: None,
+        stereo_mid_side_energy: None,
         high_frequency_stereo: None,
         dc_offset: None,
         local_phase: None,
         digital_silence: false,
         real_bit_depth: None,
         bit_depth_evidence: None,
+        rms_dbfs: None,
+        crest_factor_db: None,
         dr_db: None,
         integrated_lufs: None,
         loudness_peaks: None,

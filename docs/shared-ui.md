@@ -22,6 +22,10 @@ npm run build
 
 Both repositories must retain the shared source changes when committing this migration. Further UI changes belong in the canonical Phémios package, followed by snapshot synchronization; do not edit the vendor copy independently. Local application styles only add placement and semantic aliases. Button colors expose per-instance or scoped CSS parameters for background, text, border and each hover counterpart; the Storybook color controls demonstrate both the canonical and blue host palettes.
 
+### Shared analysis results
+
+FlacCompagnon maintains the report summary, measured values and check descriptions in `src/inspection/AnalysisResults.tsx` and its dependencies. Phémios consumes a reviewed source snapshot of that component for both saved catalogue entries and offline reports. Refresh it from Phémios with `node scripts/sync-analysis-results.mjs --sync` and verify it with `npm run check:vendor`. Only the refresh needs both checkouts. Phémios owns the catalogue, freshness, section preferences and event timeline.
+
 ## Appearance
 
 Shared Phémios controls retain their structure and states. `src/theme.css` applies FlacCompagnon's website identity: the same `#0d0e13` background, blue `#4b82f0` accent and matching surfaces/text. Detection colours remain independent of the brand accent. OS colour preferences and the retired local `theme` value do not select another palette. The theme button and its controller have been removed.
@@ -40,7 +44,7 @@ Missing-file relocation captures its current report before opening a folder dial
 
 ### Shared album evidence
 
-The desktop **Analysis → Measure Album Loudness** command records an optional `album_loudness` value for each measured album. Ordinary imports measure individual tracks. Numbered disc folders group under the parent. The Aède `loudness-json` codec records ordered canonical source identities, decoder and method provenance, and whole-album measurement. Saved JSON reports preserve this evidence for reuse, including for normalized playback in Phémios when Aède validates a current match. CSV adds an optional `album_integrated_lufs` column. Incomplete groups remain unavailable, and older reports without this measurement remain readable. The current FlacCompagnon preview sends audio output settings only.
+The desktop **Analysis → Measure Album Loudness** command records an optional `album_loudness` value for each measured album. Ordinary imports measure individual tracks. Numbered disc folders group under the parent. The Aède `loudness-json` codec records ordered canonical source identities, decoder and method provenance, and whole-album measurement. Saved JSON reports preserve this evidence for reuse, including for normalized playback in Phémios when Aède validates a current match. CSV uses the fixed `album_integrated_lufs` column and leaves the cell empty when no measurement is available. Incomplete groups remain unavailable, and older reports without this measurement remain readable. The current FlacCompagnon preview sends audio output settings only.
 
 ### Equalization editor
 
@@ -56,7 +60,7 @@ File read/UTF-8/budget errors prevent previewing earlier input until the user ex
 
 The canonical catalogue component adds explicit search, measurement-variant selection, pagination, refresh and download/preview. Search terms are matched locally against a pinned index; selected public files are resolved by Aède. Source URLs, immutable revision and copyright/licence notices survive profile export. Search errors and retired replies cannot replace a valid DSP draft. Viewing an album or starting playback never fetches this catalogue. The complete interface is the same recorded source as Phémios.
 
-The canonical advanced-effects controls, IR plots and produced-PCM observer are synchronized with the equalizer. The snapshot contains 46 files. Native adapters forward only the generic profile operation and existing level payload; DSP validation and response/meter calculations stay in Aède.
+The canonical advanced-effects controls, IR plots and produced-PCM observer are synchronized with the equalizer. The snapshot includes the shared rotary controls and the icon button's custom tooltip support. Native adapters forward only the generic profile operation and existing level payload; DSP validation and response/meter calculations stay in Aède.
 
 The renderer controls and integrity panel are canonical Phémios components too. Target LUFS, clock, resampling quality and queue admission remain Aède operations; preview forwards the opaque profile. Local source decoder evidence and queue counters share the same evidence JSON and owner-retirement hook. Local preview does not claim a network transport comparison. New controls take effect when playback reopens; no App bundle is rebuilt by source verification.
 

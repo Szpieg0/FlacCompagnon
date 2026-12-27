@@ -18,6 +18,7 @@ pub const ANALYSES: &[&str] = &[
     "dc-offset",
     "flac-md5",
     "fingerprints",
+    "noise-floor",
 ];
 
 /// One independently selectable measurement group.
@@ -39,7 +40,7 @@ pub enum AnalysisKind {
     Clipping,
     /// Integrated loudness, peaks and range.
     Loudness,
-    /// Dynamic range.
+    /// Dynamic range, whole-track RMS and crest factor.
     Dynamics,
     /// Suspected clicks.
     Clicks,
@@ -51,6 +52,8 @@ pub enum AnalysisKind {
     FlacMd5,
     /// Whole-file MD5 and CRC32.
     Fingerprints,
+    /// Noise-floor estimate from quiet passages.
+    NoiseFloor,
 }
 
 /// Explicit requested measurements; dependencies are derived separately.
@@ -97,6 +100,32 @@ impl AnalysisSelection {
         self.0 & other.0 == other.0
     }
 
+    /// Full native PCM reports omit FLAC-only integrity. Still require the
+    /// newly available depth and authenticity checks when reusing older rows.
+    pub fn covers_for_codec(self, requested: Self, codec: Option<&str>) -> bool {
+        let required = match codec {
+            Some("APE" | "WavPack") => requested.native_pcm(true),
+            _ => requested,
+        };
+        self.covers(required)
+    }
+
+    /// Check coverage using the native decoder's integer-width evidence.
+    /// On decoded APE and WavPack, an absent width denotes a profile that
+    /// does not expose original lossless integer samples.
+    pub fn covers_for_profile(
+        self,
+        requested: Self,
+        codec: Option<&str>,
+        declared_bits: Option<u32>,
+    ) -> bool {
+        if lacks_native_integer_samples(codec, declared_bits) {
+            self.covers(requested.native_pcm(false))
+        } else {
+            self.covers_for_codec(requested, codec)
+        }
+    }
+
     /// Every measurement requested by either selection.
     pub const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
@@ -126,16 +155,18 @@ impl AnalysisSelection {
             || self.enabled(AnalysisKind::Authenticity)
     }
     pub(crate) fn audio(self) -> bool {
-        self.0 & ((1 << AnalysisKind::FlacMd5 as u16) - 1) != 0
+        let file_checks =
+            (1 << AnalysisKind::FlacMd5 as u16) | (1 << AnalysisKind::Fingerprints as u16);
+        self.0 & !file_checks != 0
     }
 
-    pub(crate) fn normalized_pcm(self) -> Self {
-        // This adapter exposes f32 only. Original integer precision and a full
-        // authenticity verdict cannot be certified from reconstructed floats.
-        let unsupported = (1 << AnalysisKind::Authenticity as u16)
-            | (1 << AnalysisKind::BitDepth as u16)
-            | (1 << AnalysisKind::FlacMd5 as u16);
-        Self(self.0 & !unsupported)
+    pub(crate) fn native_pcm(self, integer_lossless: bool) -> Self {
+        let mut checks = self.0 & !(1 << AnalysisKind::FlacMd5 as u16);
+        if !integer_lossless {
+            checks &=
+                !((1 << AnalysisKind::Authenticity as u16) | (1 << AnalysisKind::BitDepth as u16));
+        }
+        Self(checks)
     }
 
     pub(crate) fn dsd_pcm(self) -> Self {
@@ -152,6 +183,11 @@ impl AnalysisSelection {
         };
         Self((self.0 & !unsupported) | spectrum)
     }
+}
+
+fn lacks_native_integer_samples(codec: Option<&str>, declared_bits: Option<u32>) -> bool {
+    matches!(codec, Some("Musepack"))
+        || (matches!(codec, Some("APE" | "WavPack")) && declared_bits.is_none())
 }
 
 impl Default for AnalysisSelection {

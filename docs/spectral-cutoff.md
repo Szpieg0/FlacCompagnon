@@ -4,9 +4,9 @@ The cutoff column is a descriptive measurement of the highest frequency that sti
 
 ## Calculation
 
-Decoded frames are mixed to mono for this measurement. The analyzer applies a Hann-windowed 8192-point FFT to consecutive windows, accumulates power per bin and converts the averaged magnitude spectrum to dB relative to its strongest bin. At 44.1 kHz the nominal bin spacing is about 5.4 Hz.
+The analyzer applies an 8192-point Hann-windowed FFT to each channel separately. It averages the squared magnitudes of each bin over all channels and complete windows, then converts the result to dB relative to the strongest bin. Reversing the polarity of one channel leaves its power unchanged. Even a high-frequency component that cancels in a mono mix contributes to the cutoff. At 44.1 kHz the nominal bin spacing is about 5.4 Hz.
 
-A five-bin moving average suppresses isolated bins. The cutoff is the highest smoothed bin above −90 dB relative to the spectral peak. The app also measures approximately 3 kHz below and above that boundary:
+A moving average includes up to five neighboring bins on each side to suppress isolated bins. The cutoff is the highest smoothed bin above −90 dB relative to the spectral peak. The app also measures approximately 3 kHz below and above that boundary:
 
 | Value  | Meaning                                                                           |
 | ------ | --------------------------------------------------------------------------------- |
@@ -14,7 +14,21 @@ A five-bin moving average suppresses isolated bins. The cutoff is the highest sm
 | Cliff  | Mean level below the cutoff minus mean level above it; a positive value is a drop |
 | Above  | Mean level in the band above the cutoff, relative to the spectral peak            |
 
-Short files still receive a spectrum: the final partial input is zero-padded to an FFT window. This is useful for display but gives the usual reduced frequency certainty of a short observation.
+The measurement normally uses complete windows. If the track is shorter than one window or all complete windows have zero spectral power, the analyzer applies a Hann taper to the available tail before padding it with zeros to 8192 samples. A short observation has limited frequency resolution. When complete windows already contain energy, the partial tail stays out of the average.
+
+If the only energy comes from impulses at the first sample of complete windows, the Hann taper would erase them. In this case the analyzer uses their flat frequency response.
+
+For example, consider 4096 samples of a 1.5 kHz sine wave at 96 kHz. With or without 8192 preceding zero samples, the cutoff is about 1.57 kHz and the 85% rolloff is about 1.51 kHz. The taper and smoothing spread some power over neighboring bins.
+
+**Source Nyquist** in the inspector is half the source sample rate. For DSD, it describes the DSD clock. The cutoff and its percentage of Nyquist are calculated on the decoded PCM spectrum.
+
+With no measured spectral energy, including on digital silence, both the cutoff and the rolloff are unavailable. A measured rolloff of 0 Hz can describe energy at DC.
+
+## Spectral rolloff (85%)
+
+The rolloff is the first FFT bin at which accumulated power from 0 Hz reaches 85% of the total. It uses the same unsmoothed channel and window powers as the cutoff calculation, before conversion to decibels. Interior bins count twice because their negative-frequency counterparts carry equal power. DC and Nyquist count once. A quiet high-frequency band can extend the cutoff far beyond the rolloff.
+
+The Advanced inspector shows the result for the track and keeps it fixed during zoom or pan. A silent or unavailable spectrum leaves the field empty. CSV and JSON reports store `spectral_rolloff_85_hz` in hertz. The PDF track page shows **Spectral rolloff (85%)** in kHz. Run **Spectral cutoff** again for tracks from older reports to obtain the value.
 
 ## Interpretation
 
@@ -24,7 +38,9 @@ A cutoff near Nyquist says only that the measured spectrum has bins above the co
 
 ## Estimated bitrate
 
-**Bitrate** and **Est. bitrate** sit side by side for every analyzed file whose bitrate is known. **Bitrate** is the average of the audio the file holds. **Est. bitrate** is what that audio is worth, and is never higher. A lossy encoder removes the treble above a limit that depends on its bitrate; saving the result at a higher bitrate does not bring it back, so a 320 kbps MP3 made from a 128 kbps one still stops where the 128 did.
+**Bitrate** and **Est. bitrate** are hidden by default. Enable the two columns from the table header menu. FlacCompagnon remembers their visibility across launches. In **Full analysis results → Source & integrity**, **Est. bitrate** appears directly below **Bitrate**.
+
+The estimate uses the spectral edge to compare the track with reference encodes. A lossy encoder removes the treble above a limit that depends on its bitrate; saving the result at a higher bitrate does not bring it back, so a 320 kbps MP3 made from a 128 kbps one still stops where the 128 did.
 
 | Est. bitrate                | Meaning                                                                                                                                         |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -34,6 +50,8 @@ A cutoff near Nyquist says only that the measured spectrum has bins above the co
 | Same as Bitrate, greyed out | Not tested: Opus (same bandwidth from about 64 kbps up), codecs without references, mono and multichannel files, DSD, or a report saved earlier |
 
 Hover the cell for the cutoff and the reason.
+
+The PDF shows **Not checked** in **Bandwidth for bitrate** if the spectrum has no usable bandwidth measurement or the lossy bitrate comparison is unavailable. It shows **Normal** for a compatible estimate on supported MP3, AAC and Vorbis tracks.
 
 ### Bitrate without the cover
 
@@ -70,15 +88,16 @@ Treat a lower number as a reason to listen, never as proof.
 
 ## Limits
 
-The threshold is relative to the strongest spectral bin, so a small amount of high-frequency noise can extend the reported cutoff. Conversely, a genuine recording with natural roll-off, filtering or no ultrasonic instruments can read low. Mono downmixing can cancel some stereo-only content, and fixed windowing cannot resolve frequency changes that happen inside the average.
+The threshold is relative to the strongest spectral bin, so a small amount of high-frequency noise can extend the reported cutoff. Conversely, a genuine recording with natural roll-off, filtering or no ultrasonic instruments can read low. The average cannot locate changes in time. A cutoff also includes the spread of energy around a tone, so it can exceed the frequency of the tone itself.
 
 ## Tests
 
-The helper functions have synthetic spectral unit tests. Run:
+Regression tests compare identical and opposite channels, treble in opposite phase over common bass, and a quieter third channel.
 
 ```sh
 cargo test -p flaccompagnon-core analysis::spectrum
 cargo test -p flaccompagnon-core analysis::bitrate_estimate
+cargo test -p flaccompagnon-core analysis::analyzer
 ```
 
 For a manual visual check, compare 48 kHz broadband noise with and without a low-pass filter in the app's spectrum and spectrogram:
