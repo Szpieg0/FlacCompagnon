@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_PIXELS"],"enum":["Aggregation","Channels","Error","FrequencyScale","MarkerAxis","PlotSize","Window"],"fn":["render_png"],"static":["NOTO_SANS"],"struct":["AnalysisOptions","ColorStop","ImageLabels","Marker","Palette","RenderOptions","SignalInfo","Spectrogram","SpectrogramBuilder","Theme"],"type":["Color"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["BitDepthMethod"],"fn":["effective_bits","is_fake_hires"],"struct":["BitDepthEvidence"]};
