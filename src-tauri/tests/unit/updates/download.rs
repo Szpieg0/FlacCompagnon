@@ -62,3 +62,14 @@ fn the_updater_only_downloads_the_release_the_user_saw() {
         "FlacCompagnon-App_1.2.0.dmg"
     );
 }
+
+#[test]
+fn release_pages_of_other_repositories_are_not_opened() {
+    for page in [
+        "https://github.com/craft-and-code/FlacCompagnon/releases/tag/v1.0.1",
+        "https://github.com/Szpieg0/FlacCompagnon/issues",
+        "https://example.com/Szpieg0/FlacCompagnon/releases/",
+    ] {
+        assert!(open_release_page(page).is_err(), "{page}");
+    }
+}
