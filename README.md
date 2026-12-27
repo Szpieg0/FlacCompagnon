@@ -28,10 +28,13 @@ a generated, ignored directory; edit the sources in `site/`, `docs/`,
 Open <http://localhost:4174/report.html> (French) or
 <http://localhost:4174/en/report.html> (English), also linked from the homepage.
 Drop one FlacCompagnon JSON report into the large drop zone, or activate the
-zone with a mouse or keyboard to choose a local file. The Simple view summarizes
-the selected track. Advanced retains the Phémios measurement sections and adds
-signal inspection, supplementary values and the original track JSON. Album
-tracks stay in report order. A rejected replacement keeps the current report.
+zone with a mouse or keyboard to choose a local file. The selected track shows
+the app's quality and detection badges and the FLAC verification shield when
+the JSON contains that result. **Full analysis results → Source & integrity**
+shows the FLAC verification status and the copy controls for available file
+fingerprints. Both views provide supplementary measurements and the original
+track JSON. Advanced adds signal inspection when the matching audio is open.
+Album tracks stay in report order. A rejected replacement keeps the current report.
 
 The reader supports the version-1 envelope, legacy album reports and individual
 track reports, with Phémios's validation limits (16 MiB and 2,000 tracks).
@@ -45,6 +48,8 @@ phase and timed discontinuities need a report from FlacCompagnon.
 Choose **Link report** above the graph to associate the app's JSON with an
 open recording. The advanced view now puts the verdict and key readings
 first. Expand **Full analysis results** to read the complete report.
+When the JSON includes an album loudness measurement, **Additional measurements**
+shows it for every track covered by that measurement.
 
 The browser decodes mono or stereo FLAC and PCM WAV at the source rate
 (8–192 kHz, up to 384 MiB and 90 million samples total). Decoder availability
