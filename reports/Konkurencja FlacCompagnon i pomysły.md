@@ -128,6 +128,7 @@ Statusy (stan na wersję 0.12.1 z 17.12.2026, ustalony z dokumentacji, opisów c
 | 11 | Nagłówek LAME/Xing/Info/VBRI w szczegółach pliku (koder, CBR/VBR, lowpass, CRC tagu) | Częściowo (Encoder z tagów) | – | Publiczna specyfikacja ([Mp3 Info Tag](http://gabriel.mp3-tech.org/mp3infotag.html)) | Pewne fakty zamiast zgadywania kodera |
 | 12 | PSR i PLR obok DR, plus etykieta metody przy każdej metryce („i”) | Częściowo | – | Problem Roon DR vs LRA ([Roon Help](https://help.roonlabs.com/portal/en/kb/articles/dynamic-range)) | Liczone z danych, które FC już ma |
 | 13 | Uczciwe sformułowania: „zgodne ze źródłem MP3”, „Nie testowano” | Częściowo (0.11.1: „Bandwidth hint” jest sformułowany ostrożnie, jako wskazówka, co obejrzeć lub odsłuchać) | – | Krytyka fałszywej precyzji FtF ([Hydrogenaudio](https://hydrogenaudio.org/index.php/topic,113798.0.html)) | Tekst, nie układ W planie serii 2 **Częściowo 25.12:** „Checks without results” z powodem i „Not tested” przy Est. bitrate; „zgodne ze źródłem MP3” nie wprowadzono |
+| 51 | Przy „Generate PDF…” bez zaznaczonych plików komunikat zamiast ciszy: przypomnienie, żeby zaznaczyć choć jeden utwór | Luka (dziś `usePdfReport` po prostu wychodzi, gdy lista jest pusta, bez żadnego komunikatu) | [PO TESTACH] | Pomysł właściciela (31.12.2026) | Mała zmiana: przycisk zostaje, a komunikat mówi, co zrobić. Zmiana UI, więc makieta do akceptacji przed kodem |
 
 ### Średnie (kilka tygodni, często po wydaniach)
 

@@ -44,6 +44,7 @@ Wszystkie pliki sprawdzone z kodem `main` forka. Zrobione rzeczy są skreślone 
 
 - Pamięć wyników między sesjami (F6) i czas do końca od pierwszej sekundy (F5).
 - Eksport CSV i M3U tylko zaznaczonych lub przefiltrowanych utworów (PDF już tak działa).
+- Przy „Generate PDF…” bez zaznaczonych plików komunikat, że trzeba zaznaczyć choć jeden utwór (dziś nic się nie dzieje; mapa drogowa, poz. 51).
 - CLI `--fail-on`, nagłówek LAME/Xing, PSR/PLR, automatyczny test „ten sam dźwięk = ten sam wynik”.
 - Zestawy kolumn, szablony nazw, wykluczenia folderów, liczba wątków, skróty, język.
 
