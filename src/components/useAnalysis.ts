@@ -1,11 +1,13 @@
 import { batch, createSignal } from "solid-js";
 // Manual display order drives exports and stays independent of path sorting.
 import * as api from "../api";
+import { fmtFileCount } from "../format";
 import { useAnalysisChecks } from "../preferences/analysisChecks";
 import type { Progress, ProgressTask } from "../types";
 import { mergeAnalysisReport } from "./analysisReport";
 import { useAlbumMeasurement } from "./useAlbumMeasurement";
 import { useMd5Signing } from "./useMd5Signing";
+import { useExportPreview } from "../inspection/previewStream";
 import { usePdfReport } from "./usePdfReport";
 import { useSpectrogramGeneration } from "./useSpectrogramGeneration";
 import { useFileListing } from "./useFileListing";
@@ -62,6 +64,13 @@ export function useAnalysis(props: UseAnalysisArgs) {
     const active = task();
     const progressTask = active === "signature-refresh" && source === "analysis" ? active : source;
     if (active !== progressTask) return;
+    if (source === "pdf" && p.current === p.total && !p.file) {
+      batch(() => {
+        setProgressLabel("Writing PDF report…");
+        setProgressPercent(null);
+      });
+      return;
+    }
     const verb = progressVerbs[progressTask];
     const complete = Math.min(p.current, p.total);
     const position = p.file ? Math.min(complete + 1, p.total) : complete;
@@ -100,7 +109,7 @@ export function useAnalysis(props: UseAnalysisArgs) {
         if (refreshed.length) props.onFilesRefreshed(refreshed);
       });
       const completed = result.report.files.length;
-      const count = `${completed} ${completed === 1 ? "file" : "files"}`;
+      const count = fmtFileCount(completed);
       outcome = result.cancelled ? "cancelled" : "done";
       imported = added;
       if (result.cancelled) {
@@ -110,7 +119,9 @@ export function useAnalysis(props: UseAnalysisArgs) {
       } else if (completed) {
         props.onToast(`Added ${count} — ${merged.files.length} in the list.`);
       } else if (result.skipped) {
-        props.onToast(`All ${result.skipped} files are already in the list.`);
+        props.onToast(result.skipped === 1
+          ? "This file is already in the list."
+          : `All ${result.skipped} files are already in the list.`);
       } else {
         props.onToast("No supported audio files found.");
       }
@@ -139,7 +150,7 @@ export function useAnalysis(props: UseAnalysisArgs) {
         });
       }
       props.onToast(added.length
-        ? `Opened ${added.length} ${added.length === 1 ? "file" : "files"} without analysis.`
+        ? `Opened ${fmtFileCount(added.length)} without analysis.`
         : "These files are already in the list.");
     } catch (error) {
       showImportError(error);
@@ -159,7 +170,11 @@ export function useAnalysis(props: UseAnalysisArgs) {
   const measureAlbumLoudness = useAlbumMeasurement(
     taskOptions("album", "Preparing album loudness…"),
   );
-  const savePdfReport = usePdfReport(taskOptions("pdf", "Preparing PDF report…"));
+  const exports = useExportPreview();
+  const savePdfReport = usePdfReport({
+    ...taskOptions("pdf", "Preparing PDF report…"),
+    withPreview: exports.run,
+  });
   const md5Signing = useMd5Signing({
     ...taskOptions("signature", "Preparing MD5 signatures…"),
     onProgress: ({ position, total, file }) =>
@@ -179,9 +194,7 @@ export function useAnalysis(props: UseAnalysisArgs) {
         setTagsOnly(false);
         setReportLoadVersion((version) => version + 1);
       });
-      props.onToast(
-        `Loaded ${loaded.files.length} ${loaded.files.length === 1 ? "file" : "files"} from report.`,
-      );
+      props.onToast(`Loaded ${fmtFileCount(loaded.files.length)} from report.`);
     } catch (e) {
       showImportError(e);
     } finally {
@@ -189,6 +202,7 @@ export function useAnalysis(props: UseAnalysisArgs) {
     }
   };
   const spectrograms = useSpectrogramGeneration({
+    withPreview: exports.run,
     busy,
     paths: () => orderedFiles().map((file) => file.path),
     start: (label) => startTask("spectrogram", label),
@@ -253,6 +267,7 @@ export function useAnalysis(props: UseAnalysisArgs) {
     },
     relocateFiles: listing.relocateFiles,
     generateSpectrograms: spectrograms.generate,
+    spectrogramPreview: exports.preview,
     get spectrogramReport() {
       return spectrograms.report;
     },

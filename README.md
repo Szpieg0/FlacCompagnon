@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/craft-and-code/FlacCompagnon/actions/workflows/ci.yml/badge.svg)](https://github.com/craft-and-code/FlacCompagnon/actions/workflows/ci.yml) [![Release](https://github.com/craft-and-code/FlacCompagnon/actions/workflows/release.yml/badge.svg)](https://github.com/craft-and-code/FlacCompagnon/actions/workflows/release.yml) [![Deploy to GitHub Pages](https://github.com/craft-and-code/FlacCompagnon/actions/workflows/site.yml/badge.svg)](https://github.com/craft-and-code/FlacCompagnon/actions/workflows/site.yml)
 
-[![Site: GitHub Pages](https://img.shields.io/badge/site-GitHub%20Pages-4b82f0?logo=github&logoColor=white)](https://craft-and-code.github.io/FlacCompagnon/) [![Docs: rustdoc](https://img.shields.io/badge/docs-rustdoc-7b4ff0?logo=rust&logoColor=white)](https://craft-and-code.github.io/FlacCompagnon/doc/) [![Latest release](https://img.shields.io/github/v/release/craft-and-code/FlacCompagnon?label=download&color=3ecf8e&logo=github)](https://github.com/craft-and-code/FlacCompagnon/releases/latest) [![App: MIT](https://img.shields.io/badge/app-MIT-lightgrey)](LICENSE) [![Analysis core: MPL-2.0](https://img.shields.io/badge/analysis%20core-MPL--2.0-orange)](core/LICENSE)
+[![Site: GitHub Pages](https://img.shields.io/badge/site-GitHub%20Pages-4b82f0?logo=github&logoColor=white)](https://craft-and-code.github.io/FlacCompagnon/) [![Docs: rustdoc](https://img.shields.io/badge/docs-rustdoc-7b4ff0?logo=rust&logoColor=white)](https://craft-and-code.github.io/FlacCompagnon/doc/) [![Latest release](https://craft-and-code.github.io/FlacCompagnon/assets/release-badge.svg)](https://github.com/craft-and-code/FlacCompagnon/releases/latest) [![App: MIT](https://img.shields.io/badge/app-MIT-lightgrey)](LICENSE) [![Analysis core: MPL-2.0](https://img.shields.io/badge/analysis%20core-MPL--2.0-orange)](core/LICENSE)
 
 **An open-source desktop app for checking lossless audio, inspecting tracks, and managing music files.**
 
@@ -90,11 +90,11 @@ In **Full analysis → Advanced**, use **Lines** to show or hide the 16, 20 and 
 
 In the spectrogram’s **Settings**, choose an **FFT size** of **256** or **512** to inspect short transients. Larger windows separate nearby frequencies more clearly.
 
-Use **Saved images** in **Advanced** to view the track’s saved spectra and waveforms, including annotated versions. **Save view** adds the waveform of the same passage to a saved spectrogram. The compact preview can display an existing spectrogram from `spectrograms/` or `spectres/`. Use **Compute spectrogram** in the top-right corner of the saved image to calculate the live preview from the audio.
+Use **Saved images** in **Advanced** to view the track’s saved spectra and waveforms, including annotated versions. **Save view** exports the spectrogram and waveform of the same passage in a single PNG. The image appears in the gallery once the save completes. The compact preview uses the PNG filename assigned by the batch export, including any number added for a duplicate base name. It prefers the exact filename in `spectrograms/` or `spectres/` when its PNG header is valid. Use **Compute spectrogram** in the top-right corner of the saved image to calculate the live preview from the audio.
 
 Open **Full analysis results** to expand the report. Use the **Inspect** panel beside the graph to jump to a finding. The readout to the right of the playback slider shows the end of the visible interval, followed by **Loop**. Use **Clear selection** beside **Area** to discard an unsaved area or undo a zoom made by dragging on the graph.
 
-While the spectrogram opens, its panel shows the current step, progress and an estimate of the time remaining when available. The step list and speeds appear below the bar.
+While the spectrogram opens, its panel shows the current step, including the sample count before drawing starts. Progress and time estimates appear when a total is known. The step list and speeds appear below the bar.
 
 Phémios uses the same analysis summary for imported JSON reports and results saved by Aède. Skipped checks remain distinct from checks that returned no findings.
 
@@ -108,7 +108,9 @@ The **Waveform** readout shows the sample peak, RMS level and crest factor for t
 
 Drag the centre of the **Overview** frame to move along the track. Drag either edge to adjust the visible interval while keeping the opposite edge fixed.
 
-Choose **Spectrograms → Generate Spectrograms** to render a lossless PNG per track entirely in Rust. **Spectrograms → Size** offers a **1200 × 627** standard plot (default) or **1800 × 940**; margins hold the time/frequency axes, level color bar, title/artist, audio properties and FlacCompagnon signature. **Spectrograms → Color** sets the palette for previews, the inspector and PNG exports. **Blue** is the default. The app remembers your choice across restarts. Images are written atomically in `spectrograms/` beside the audio. The reusable `flaccompagnon-spectrogram` crate owns computation and rendering; there is no Python, system-font or FFmpeg renderer. Admitted DSF/DFF, DST and SACD ISO programmes use the shared native wideband decoder. Optional FFmpeg remains only for existing out-of-profile uncompressed DSD. See the [spectrogram guide](docs/spectrograms.md) and [reusable crate API](spectrogram/README.md).
+Choose **Spectrograms → Generate Spectrograms** to render a lossless PNG per track in table order entirely in Rust. **Spectrograms → Size** offers a **1200 × 627** standard plot (default) or **1800 × 940**; margins hold the time/frequency axes, level color bar, title/artist, audio properties and FlacCompagnon signature. **Spectrograms → Color** sets the palette for previews, the inspector and PNG exports. **Blue** is the default. The app remembers your choice across restarts. Images are written atomically in `spectrograms/` beside the audio after checking that the source still matches. The reusable `flaccompagnon-spectrogram` crate owns computation and rendering; there is no Python, system-font or FFmpeg renderer. Admitted DSF/DFF, DST and SACD ISO programmes use the shared native wideband decoder. Optional FFmpeg remains only for existing out-of-profile uncompressed DSD. See the [spectrogram guide](docs/spectrograms.md) and [reusable crate API](spectrogram/README.md).
+
+The table preview and advanced inspector draw the spectrogram from left to right during decoding. Normal keeps a 4096-point FFT with 50% overlap. Fast uses 2048 points without overlap for the whole track. The inspector and PDF export verify an available analysis checksum before drawing. The inspector rechecks the audio file before reusing a cached spectrogram, playing audio from the view, or saving it. The one-file viewer also checks the file before showing a cached channel. When you start playback in the inspector, the results footer and media keys keep checking that same file when they resume or seek. When generating PNGs or a PDF report, the preview follows the current file. The table can reuse saved PNGs, and the inspector can reuse a whole-track spectrogram already computed in the current session.
 
 To look at one file without analyzing it, drop an audio file on **Preview one file**, click the block to choose a file, or use **Spectrograms → Open File Spectrogram…**. This opens that file's Fast spectrogram alone, like a standalone spectrum viewer: no checks, no verdict, and the file is not added to the list.
 
@@ -152,15 +154,17 @@ Analysis never writes anything by itself. When you want to keep the results, cli
 
 CSV keeps the same columns for partial and complete checks. A skipped check or a decode failure leaves the corresponding detection flags, clipping results and event counts empty. A completed AAC/MP3 search without a finding exports `transcoding=false`. When the search gives no result, both the flag and score stay empty. A DSD track checked only at the header exports `Not analyzed` with empty detection flags. Measured counts of zero stay `0`. On digital silence, the cutoff, rolloff and peak levels in decibels are empty. The measured raw PCM peak is `0`.
 
+If a file fails to decode, the CSV shows `Error` in `status` and records the reason in the final `analysis_error` column. Unknown sample rates, channel counts and durations stay blank.
+
 The JSON's completeness is not a formatting preference — it is what reloading depends on. A saved analysis that dropped whatever happened to be hidden at save time would lose data rather than merely look different.
 
 To reload a saved analysis, **drop the `.json` file onto the window**, same gesture as dropping a folder — there's no separate button for it. The table renders instantly from the file, with no audio re-decoded. This also means the export reflects exactly what's on screen: rows removed with the trash icon before saving are **not** included in either file, and won't come back on reload.
 
 #### A PDF to read, print or send
 
-Select one or more tracks, then choose **Generate PDF…** from **File → Export** or the context menu to save one document. It opens with a summary of the selection: totals, the findings and a table of every track with its bandwidth, whose rows link to the track's page. Each track then gets one page: its name and warnings, four tables of measurements, and its spectrogram, waveform and loudness over time. A single track gets its page alone. Fields shown in red are the measurements behind a warning.
+Select one or more tracks, then choose **Generate PDF…** from **File → Export** or the context menu to save one document. It opens with a summary of the selection: totals, the findings and a table of every track with its bandwidth, whose rows link to the track's page. Each track then gets one page: its name and warnings, four tables of measurements, and its spectrogram, waveform and loudness over time. A single track gets its page alone. The loudness curves leave gaps where a level could not be measured and show isolated measurements as points. Fields shown in red are the measurements behind a warning.
 
-Tracks follow the table's order. The tables use the analysis already in the list; the charts are measured from the audio files, which are only read. If a file is missing, has changed since analysis or cannot be decoded, its page keeps the tables and says why the charts are missing. Everything happens on your computer. The bundled font covers Latin, Greek and Cyrillic; other scripts in a file name appear as empty boxes.
+Tracks follow the table's order. The progress indicator switches to **Writing PDF report…** after the charts are drawn. **Cancel** remains available while the pages are prepared and encoded. The tables use the analysis already in the list; the charts are measured from the audio files, which are only read. If a file is missing, has changed since analysis or cannot be decoded, its page keeps the tables and says why the charts are missing. Everything happens on your computer. The bundled font covers Latin, Greek and Cyrillic; other scripts in a file name appear as empty boxes.
 
 The PDF shows **Not checked** for **Bandwidth for bitrate** when there is no usable bandwidth measurement or the lossy bitrate comparison is unavailable.
 
@@ -318,7 +322,7 @@ The Cargo workspace contains five crates.
 
 ### Command line and Aède
 
-The command accepts files, folders or a mix of both. Use `--show-results` to print the measurements. The `--json` option writes the same complete, re-importable report as the desktop app.
+The command accepts files, folders or a mix of both. Use `--show-results` to print the file path with each set of measurements. A FLAC MD5 mismatch identifies the affected file on stderr and returns exit code 1 even when decoding succeeds. The `--json` option writes the same complete, re-importable report as the desktop app.
 
 ```bash
 cargo run --release -p flaccompagnon-cli -- ~/Music/Album --json ~/Music/Album/FlacCompagnon.json
@@ -377,7 +381,7 @@ The [751-WAV comparison](docs/transcoding.md#validation-study) found the followi
 
 The recent transcoding work took **about 14 hours** of development and validation, including the follow-up on mono MP3. On the timed 32 WAVs, LAC’s overall scan took **27.06 s**, the FlacCompagnon prototype with AAC confidence took **204.85 s**, and the accelerated Octave scripts took **279.02 s**. In the separate paired run, AAC arithmetic optimization reduced FlacCompagnon’s time from **207.30 s to 177.28 s** with identical output. The [protocol and per-file data](docs/research/transcoding/comparison/README.md) identify what each run measured. LAC exposes a single overall verdict, and the musical witnesses have unknown production histories.
 
-The CSV adds `transcode_signatures` and `aac_confidence` after the existing columns. The score is exported as `lattice_score`, and shown in the Detection column's tooltip. An empty value means the search was skipped or did not complete. Common reasons include digital silence, an unsupported sample rate, a short file or a decoding error.
+The CSV includes `transcode_signatures` and `aac_confidence`. The score is exported as `lattice_score`, and shown in the Detection column's tooltip. An empty value means the search was skipped or did not complete. Common reasons include digital silence, an unsupported sample rate, a short file or a decoding error.
 
 The spectral cut-off is still **measured and displayed**, but no longer produces a verdict. A sharp drop below Nyquist is consistent with a lossy low-pass, and equally consistent with an acoustic master, a 1960s tape or a deliberately filtered signal; no threshold separates them. It is information, not an accusation.
 

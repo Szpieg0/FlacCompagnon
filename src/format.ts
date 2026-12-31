@@ -117,6 +117,19 @@ export function coverDataUrl(cover: CoverArt): string | null {
   return `data:${mime};base64,${cover.data_base64}`;
 }
 
+export function fmtFileCount(count: number): string {
+  return `${count} ${count === 1 ? "file" : "files"}`;
+}
+
+/** A zero duration in a report means the decoder could not establish the length. */
+export function hasDuration(seconds: number): boolean {
+  return Number.isFinite(seconds) && seconds > 0;
+}
+
+export function fmtTrackDuration(seconds: number): string | undefined {
+  return hasDuration(seconds) ? fmtDuration(seconds) : undefined;
+}
+
 export function fmtDuration(secs: number): string {
   const t = Math.round(secs);
   const m = Math.floor(t / 60);
@@ -244,6 +257,8 @@ export function pictureTypeLabel(raw: string): string {
 /// merely near zero from receiving a warning; negative values held across a
 /// whole track are the mono-compatibility concern.
 const PHASE_RISK_CORRELATION = -0.2;
+
+export const DUAL_MONO_DETAIL = "Fake stereo. The two channels carry nearly identical audio.";
 
 export function stereoStatus(
   f: Partial<Pick<FileAnalysis, "channels" | "fake_stereo" | "phase_inverted" | "phase_correlation">>,
@@ -615,7 +630,7 @@ export function fileSearchFields(f: FileAnalysis, tag?: TagSet | null, albumLufs
     f.declared_bits != null ? `${f.declared_bits}-bit` : "float",
     f.real_bit_depth != null ? `${f.real_bit_depth}-bit real` : "",
     `${(f.sample_rate / 1000).toFixed(1)}k`,
-    fmtDuration(f.duration_secs),
+    fmtTrackDuration(f.duration_secs) ?? "",
     fmtSize(f.size_bytes),
     fmtCutoff(f),
     `${f.channels}ch`,

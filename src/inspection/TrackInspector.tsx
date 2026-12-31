@@ -4,13 +4,15 @@ import { createEffect, createMemo, createSignal, Show, onMount, onCleanup } from
 import type { createAppState } from "../components/createAppState";
 import { Modal } from "../components/Modal";
 import type { FileAnalysis } from "../types";
-import { fmtDuration } from "../format";
+import { fmtTrackDuration } from "../format";
 import type { Finding } from "./evidence";
 import { AnalysisResults } from "./AnalysisResults";
 import { ReportDetails } from "./ReportDetails";
 import { TrackReportTables } from "./TrackReportTables";
 import { AudioPanel } from "./AudioPanel";
 import type { FindingRequest } from "./Inspector";
+import { StreamPlot } from "./SpectrumCanvas";
+import { useSpectrogramGuides } from "./spectrogramPrefs";
 import { OpeningStatus } from "./OpeningStatus";
 import type { useInspection } from "./useInspection";
 import { SavedTrackImages } from "./SavedTrackImages";
@@ -148,6 +150,8 @@ function TrackBody(props: Pick<Context, "app" | "audio"> & {
   const album = () => props.app.albumLevels().get(file.path);
   const encoding = audioEncoding(file);
   const compression = encoding && { lossless: "Lossless", lossy: "Lossy", pcm: "Uncompressed PCM" }[encoding];
+  const duration = fmtTrackDuration(file.duration_secs);
+  const details = [file.format && `Container: ${file.format}`, compression, duration].filter(Boolean).join(" · ");
   const measureAlbum = () => {
     if (!props.app.appBusy() && !props.app.presence.missing.has(file.path)) {
       void props.app.analysis.measureAlbumLoudness([file.path]);
@@ -158,9 +162,7 @@ function TrackBody(props: Pick<Context, "app" | "audio"> & {
     <>
       <div class="inspect-line">
         <BadgedTrackTitle file={file} />
-        <small>
-          Container: {[file.format, compression, fmtDuration(file.duration_secs)].filter(Boolean).join(" · ")}
-        </small>
+        <Show when={details}><small>{details}</small></Show>
       </div>
       <AnalysisResults
         track={file}
@@ -191,24 +193,41 @@ function TrackBody(props: Pick<Context, "app" | "audio"> & {
 }
 
 function NativePanel(props: { track: FileAnalysis; audio: ReturnType<typeof useInspection>; findingRequest?: FindingRequest }) {
-  const { session, error } = props.audio;
+  const { inspectorSession, error } = props.audio;
+  const [guides] = useSpectrogramGuides("inspector");
   return (
     <>
       <Show when={error()}>
         <p role="alert">{error()}</p>
       </Show>
       <Show
-        when={session()}
+        when={inspectorSession()}
         keyed
         fallback={
           <Show when={!error()}>
-            <OpeningStatus
-              step={props.audio.step()}
-              since={props.audio.since()}
-              stageSince={props.audio.stageSince()}
-              track={props.track}
-              fast={props.audio.fast()}
-            />
+            <div class="track-opening">
+              <Show
+                when={props.audio.growing()}
+                fallback={
+                  <OpeningStatus
+                    step={props.audio.step()}
+                    since={props.audio.since()}
+                    stageSince={props.audio.stageSince()}
+                    track={props.track}
+                    fast={props.audio.fast()}
+                  />
+                }
+              >
+                {(preview) => (
+                  <StreamPlot
+                    preview={preview()}
+                    label={props.audio.fast() ? "Computing (Fast)" : "Computing (Normal)"}
+                    cutoff={props.track.cutoff_hz}
+                    guides={guides()}
+                  />
+                )}
+              </Show>
+            </div>
           </Show>
         }
       >

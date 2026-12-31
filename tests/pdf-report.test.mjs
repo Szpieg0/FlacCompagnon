@@ -5,6 +5,7 @@ import { loadSolid } from "./solid-build.mjs";
 // The real hook over a fake save dialog and a fake `invoke`.
 const actual = await loadSolid(
   `export { usePdfReport } from "./src/components/usePdfReport";
+  export { useExportPreview } from "./src/inspection/previewStream";
   export { reportWarnings, english } from "./src/inspection/coverage";
   export { besideFiles, reportNameFrom } from "./src/format";`,
   {
@@ -53,6 +54,7 @@ function fixture({ dest = "/music/Album/Album.pdf", answer } = {}) {
     },
   };
   const generate = actual.usePdfReport({
+    withPreview: actual.useExportPreview().run,
     busy: () => busy,
     start: () => seen.steps.push("start"),
     finish: async () => seen.steps.push("finish"),
@@ -73,7 +75,7 @@ test("the selected tracks reach the backend in order with the list's own warning
   assert.equal(command, "save_pdf_report");
   assert.equal(dest, "/music/Album/Album.pdf");
   assert.deepEqual(tracks.map((item) => item.file.path), files.map((file) => file.path));
-  assert.deepEqual(tracks.map((item) => item.warnings), [["Identical stereo channels"], []]);
+  assert.deepEqual(tracks.map((item) => item.warnings), [["Nearly identical stereo channels"], []]);
   assert.match(created, /^\d{1,2} [A-Z][a-z]+ \d{4}$/);
   assert.deepEqual(seen.toasts, [["PDF saved (2 tracks).", undefined]]);
   assert.deepEqual(seen.steps, ["start", "finish"]);
